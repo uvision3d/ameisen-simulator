@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Ameisenfarm Terrarium</title>
+<meta name="claude:search" content="Interaktives 3D-Ameisenterrarium mit einem durchgehenden Acrylbehälter, weißem Kunststoffdeckel, Pflanze und Lavastein. Der Sand ist ein dreidimensionales Voxelgitter, auf der Grafikkarte simuliert und per Raymarching mit Schatten gerendert; ein Entwicklermenü stellt Auflösung und Simulationsmodus ein: man kann graben, Sand einstreuen, verdichten, das Terrarium kippen und schütteln. Realistische PBR-Materialien, auch bekannt als Ameisenfarm, Formicarium oder Sandsimulation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg1:light-dark(#f4efe9,#2a2522);--bg2:light-dark(#d6cbbf,#0f0d0c);--ink:light-dark(#2b211b,#f2ebe4);--soft:light-dark(#6d5a4e,#b9aa9e);--panel:light-dark(rgba(255,252,248,.78),rgba(34,30,27,.78));--line:light-dark(rgba(70,45,30,.14),rgba(255,235,220,.12));--seg:light-dark(rgba(70,45,30,.07),rgba(255,235,220,.07));--acc:#b4532c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(110% 85% at 50% 38%,var(--bg1),var(--bg2));color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+.hud{position:fixed;left:18px;top:14px;pointer-events:none;max-width:min(420px,70vw)}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.02em}
+#hint{margin:6px 0 0;color:var(--soft);font-size:15px;font-weight:500}
+#stats{position:fixed;right:16px;top:16px;font-size:13px;color:var(--soft);font-weight:600;text-align:right;pointer-events:none;font-variant-numeric:tabular-nums}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-weight:600;color:var(--soft);pointer-events:none;transition:opacity .5s}
+#load.done{opacity:0}
+.bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:center;padding:7px;border-radius:22px;background:var(--panel);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid var(--line);width:max-content;max-width:calc(100% - 16px);box-shadow:0 10px 30px rgba(40,20,10,.12)}
+.seg{display:flex;gap:2px;background:var(--seg);border-radius:16px;padding:3px}
+button{font:inherit;font-size:14px;font-weight:600;min-height:44px;min-width:44px;padding:0 13px;border-radius:13px;border:0;background:transparent;color:inherit;display:inline-flex;gap:7px;align-items:center;justify-content:center;cursor:pointer;transition:background .15s}
+button:hover{background:var(--seg)}
+button[aria-pressed=true]{background:var(--acc);color:#fff}
+button svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tilt{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:0 4px 0 8px}
+input[type=range]{width:130px;accent-color:var(--acc);height:44px;margin:0;font-size:16px}
+output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(--soft)}
+.dev{position:fixed;right:12px;top:40px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;z-index:2}
+#devbtn{background:var(--panel);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+#devpanel{width:min(300px,calc(100vw - 24px));padding:14px 16px;border-radius:16px;background:var(--panel);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);font-size:14px}
+#devpanel[hidden]{display:none}
+#devpanel h2{font-size:16px;margin:0 0 10px}
+#devpanel label{display:block;font-weight:600;margin-bottom:6px}
+#devpanel select{width:100%;min-height:44px;font:inherit;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--bg1);color:var(--ink);padding:0 10px}
+#devpanel dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:12px 0 0;font-variant-numeric:tabular-nums}
+#devpanel dt{color:var(--soft)}#devpanel dd{margin:0;text-align:right}
+#devpanel p{margin:10px 0 0;color:var(--soft);font-size:13px}
+@media(max-width:620px){.bar button span{display:none}.bar button{padding:0 11px}input[type=range]{width:110px}#hint{font-size:14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="3D-Terrarium"></canvas>
+<header class="hud">
+  <h1>Ameisenfarm</h1>
+  <p id="hint">Ziehen zum Drehen, Mausrad oder zwei Finger zum Zoomen</p>
+</header>
+<div id="stats"></div>
+<div class="dev">
+  <button id="devbtn" aria-expanded="false" aria-controls="devpanel" title="Entwicklermenü"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Entwickler</span></button>
+  <section id="devpanel" hidden aria-label="Entwicklermenü">
+    <h2>Entwickler</h2>
+    <label for="voxsel">Voxelgröße</label>
+    <select id="voxsel"></select>
+    <label for="simsel" style="margin-top:12px">Simulation</label>
+    <select id="simsel"><option value="gpu">GPU (WebGL2, parallel)</option><option value="cpu">CPU (JavaScript)</option></select>
+    <label for="stepsin" id="stepslab" style="margin-top:12px">GPU-Schritte pro Bild: <output id="stepsout"></output></label>
+    <input type="range" id="stepsin" min="1" max="64" step="1" style="width:100%">
+    <dl id="devinfo"></dl>
+    <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
+  </section>
+</div>
+<div id="load">Terrarium wird aufgebaut …</div>
+<nav class="bar" aria-label="Werkzeuge">
+  <div class="seg" role="group" aria-label="Werkzeug">
+    <button data-tool="view" aria-pressed="true" title="Ansehen"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span>Ansehen</span></button>
+    <button data-tool="dig" aria-pressed="false" title="Graben"><svg viewBox="0 0 24 24"><path d="M15 3l6 6"/><path d="M18 6l-6.5 6.5"/><path d="M11.5 12.5l-5 5a2.6 2.6 0 0 1-3.7-3.7l5-5 3.7 3.7z"/></svg><span>Graben</span></button>
+    <button data-tool="pour" aria-pressed="false" title="Sand einstreuen"><svg viewBox="0 0 24 24"><circle cx="7" cy="5" r="1.2"/><circle cx="13" cy="7" r="1.2"/><circle cx="9" cy="11" r="1.2"/><circle cx="16" cy="12" r="1.2"/><path d="M3 20c3-4 6-5 9-5s6 1 9 5z"/></svg><span>Sand</span></button>
+    <button data-tool="pack" aria-pressed="false" title="Verdichten"><svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M8 8.5l4 4 4-4"/><rect x="4" y="16" width="16" height="4" rx="1"/></svg><span>Verdichten</span></button>
+  </div>
+  <label class="tilt">Kippen <input type="range" id="tilt" min="-70" max="70" value="0" step="1"><output id="tiltv">0°</output></label>
+  <div class="seg">
+    <button id="shake" title="Schütteln"><svg viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 8l-1.5 2L4 12M20 8l1.5 2L20 12M4 14l-1.5 2L4 18M20 14l1.5 2L20 18"/></svg><span>Schütteln</span></button>
+    <button id="reset" title="Neu befüllen"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v5h5"/></svg><span>Neu</span></button>
+  </div>
+</nav>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
+{
+const $ = s => document.querySelector(s);
+const loadEl = $('#load');
+window.addEventListener('error', e => { loadEl.classList.remove('done'); loadEl.textContent = 'Fehler: ' + e.message; });
+
+const isMobile = matchMedia('(pointer:coarse)').matches;
+const canvas = $('#c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true, powerPreference: 'high-performance'});
+let pixelRatio = Math.min(devicePixelRatio, isMobile ? 1.75 : 2);
+renderer.setPixelRatio(pixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+
+const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
+camera.position.set(1.55, 1.95, 5.0);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 1.06, 0);
+Object.assign(controls, {enableDamping: true, dampingFactor: 0.08, enablePan: false, minDistance: 1.4, maxDistance: 9, minPolarAngle: 0.2, maxPolarAngle: 1.62});
+
+// ---------- lights ----------
+const sun = new THREE.DirectionalLight(0xfff0dd, 2.1);
+sun.position.set(-2.4, 5.2, 3.6);
+sun.target.position.set(0, 1, 0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
+Object.assign(sun.shadow.camera, {left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 2, far: 12});
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012;
+scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight(0xf3f6ff, 0x8a6a55, 0.35));
+const rim = new THREE.DirectionalLight(0xdde8ff, 0.9); rim.position.set(3, 2.6, -3); scene.add(rim);
+
+// ---------- dimensions (1 unit ≈ 12 cm) ----------
+const W = 1.0, D = 0.28, T = 0.014, HL = 1.24, FH = 0.075, HU = 0.74, LH = 0.07, LIP = 0.024;
+const innerW = W - 2 * T, totalH = HL + FH + HU + LH, CY = totalH / 2;
+const Y0 = HL + FH; // upper chamber floor
+
+const rig = new THREE.Group(); scene.add(rig);
+const terr = new THREE.Group(); terr.position.y = -CY; rig.add(terr);
+
+// ---------- floor ----------
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({opacity: 0.22}));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+{
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,.75)'); gr.addColorStop(.55, 'rgba(0,0,0,.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(cv);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, D * 2.3), new THREE.MeshBasicMaterial({map: t, transparent: true, depthWrite: false, color: 0x000000, opacity: .5}));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.002; scene.add(m);
+  var contact = m;
+}
+
+// ---------- materials ----------
+const plastic = new THREE.MeshPhysicalMaterial({color: 0xf2efe9, roughness: 0.36, clearcoat: 0.35, clearcoatRoughness: 0.35});
+const glassMat = new THREE.MeshPhysicalMaterial({color: 0x0a0d0e, roughness: 0.03, metalness: 0, ior: 1.49, envMapIntensity: 1.5, transparent: true, opacity: 0.06, depthWrite: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
+const edgeMat = new THREE.MeshPhysicalMaterial({color: 0x24443e, roughness: 0.12, transparent: true, opacity: 0.4, depthWrite: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor});
+
+function pane(w, h, d, x, y, z, thin) {
+  const e = edgeMat, g = glassMat;
+  const mats = thin === 'z' ? [e, e, e, e, g, g] : thin === 'x' ? [g, g, e, e, e, e] : [e, e, g, g, e, e];
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
+  m.position.set(x, y, z); m.renderOrder = 2; terr.add(m);
+}
+// one continuous acrylic tank from the base plate up to the lid
+const GH2 = Y0 + HU - T;
+pane(W, T, D, 0, T / 2, 0, 'y');
+pane(W, GH2, T, 0, T + GH2 / 2, D / 2 - T / 2, 'z');
+pane(W, GH2, T, 0, T + GH2 / 2, -D / 2 + T / 2, 'z');
+pane(T, GH2, D - 2 * T, -W / 2 + T / 2, T + GH2 / 2, 0, 'x');
+pane(T, GH2, D - 2 * T, W / 2 - T / 2, T + GH2 / 2, 0, 'x');
+
+// frames
+const lid = new THREE.Mesh(new RoundedBoxGeometry(W + 2 * LIP, LH, D + 2 * LIP, 5, 0.026), plastic);
+lid.position.y = Y0 + HU + LH / 2;
+for (const m of [lid]) { m.castShadow = m.receiveShadow = true; terr.add(m); }
+{ // lid vent
+  const v = new THREE.Mesh(new THREE.CircleGeometry(0.045, 40), new THREE.MeshStandardMaterial({color: 0x2a2826, roughness: 0.6}));
+  v.rotation.x = -Math.PI / 2; v.position.set(0, Y0 + HU + LH + 0.0008, 0); terr.add(v);
+  const r = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.006, 10, 40), plastic);
+  r.rotation.x = Math.PI / 2; r.position.copy(v.position); terr.add(r);
+  // side port plug
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.018, 32), plastic);
+  p.rotation.z = Math.PI / 2; p.position.set(-W / 2 - 0.008, 0.2, D / 2 - 0.11); p.castShadow = true; terr.add(p);
+  const p2 = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 10, 32), plastic);
+  p2.rotation.y = Math.PI / 2; p2.position.set(-W / 2 - 0.018, 0.2, D / 2 - 0.11); terr.add(p2);
+}
+
+// ---------- voxel sand volume (lower chamber), rendered by raymarching a 3D texture ----------
+// one continuous sand body: lower chamber, through the middle frame, up to the surface of the upper chamber, plus air above
+const BH = 0.2, SAND_TOP = Y0 + BH, AIR = 0.26;
+// voxel edge length in mm (1 unit = 120 mm); chosen in the developer menu, remembered per browser
+const VOX_OPTS = [1.4, 0.9, 0.7, 0.45, 0.35];
+let voxMM = isMobile ? 0.7 : 0.45;
+try { const v = +localStorage.getItem('ameisenfarm-voxel-mm'); if (VOX_OPTS.includes(v)) voxMM = v; } catch (e) {}
+let simGPU = true; // sand physics on the GPU (default) or the CPU (fallback / comparison)
+try { const v = localStorage.getItem('ameisenfarm-sim'); if (v) simGPU = v !== 'cpu'; } catch (e) {}
+{ const m = location.hash.match(/^#vox(\d+)(?:-(gpu|cpu))?$/); if (m && VOX_OPTS.includes(+m[1] / 100)) voxMM = +m[1] / 100; if (m && m[2]) simGPU = m[2] === 'gpu'; }
+const VX = Math.round(innerW / (voxMM / 120)), VOX = innerW / VX, VY = Math.floor((SAND_TOP + AIR - T) / VOX), VZ = Math.floor((D - 2 * T) / VOX);
+const VYL = Math.floor((HL - T) / VOX), VYS = Math.floor((SAND_TOP - T) / VOX);
+// GPU mode: z-slices tiled into a near-square 2D atlas that fits the GPU's texture limit
+let ATX = 1, ATY = 1;
+{ let best = Infinity; for (let tx = 1; tx <= VZ; tx++) { const ty = Math.ceil(VZ / tx), m = Math.max(tx * VX, ty * VY); if (m < best) { best = m; ATX = tx; ATY = ty; } }
+  if (best > renderer.capabilities.maxTextureSize) simGPU = false; }
+const VN = VX * VY * VZ, SXY = VX * VY;
+const vox = new Uint8Array(VN); // 0 empty · 1..127 packed (+tint) · 128..255 loose (+tint)
+const volTex = new THREE.Data3DTexture(vox, VX, VY, VZ);
+volTex.format = THREE.RedFormat; volTex.type = THREE.UnsignedByteType;
+volTex.minFilter = volTex.magFilter = THREE.NearestFilter; volTex.unpackAlignment = 1; volTex.needsUpdate = true;
+const volSize = new THREE.Vector3(VX * VOX, VY * VOX, VZ * VOX);
+const RS = 0.0076 / VOX; // resolution scale relative to ~0.9 mm voxels
+const MARCH = Math.min(900, Math.ceil(240 * RS)), SHSTEPS = Math.min(200, Math.ceil(56 * RS)), AO1 = (1.6 * RS).toFixed(2), AO2 = (3.4 * RS).toFixed(2);
+const VOL_HEAD = `
+uniform highp sampler3D uVol; uniform highp sampler2D uAtlas; uniform int uTX; uniform vec3 uDims; uniform vec3 uMin; uniform float uVox; uniform vec3 uCamObj; uniform vec3 uLightObj; uniform mat3 uNM; uniform mat4 uMVP;
+varying vec3 vObj; varying vec3 vObjN;
+float hashV(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+float vnoiseV(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(mix(hashV(i),hashV(i+vec3(1,0,0)),f.x), mix(hashV(i+vec3(0,1,0)),hashV(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(hashV(i+vec3(0,0,1)),hashV(i+vec3(1,0,1)),f.x), mix(hashV(i+vec3(0,1,1)),hashV(i+vec3(1,1,1)),f.x),f.y), f.z); }
+bool inV(ivec3 c){ return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(uDims))); }
+#ifdef ATLAS
+float fetchV(ivec3 c){ return texelFetch(uAtlas, ivec2(c.x + (c.z % uTX)*int(uDims.x), c.y + (c.z / uTX)*int(uDims.y)), 0).r; }
+#else
+float fetchV(ivec3 c){ return texelFetch(uVol, c, 0).r; }
+#endif
+float sol(ivec3 c){ return fetchV(c) > 0.5/255.0 ? 1.0 : 0.0; }
+// for normals: outside counts as solid (sand rests flat against glass)
+float occN(ivec3 c){ return inV(c) ? sol(c) : (c.y >= int(uDims.y) ? 0.0 : 1.0); }
+// for light: glass and open air let light in
+float occL(ivec3 c){ return inV(c) ? sol(c) : 0.0; }
+vec3 perturbV(vec3 sp, vec3 sn, vec2 dH, float fd){
+  vec3 sx = dFdx(sp), sy = dFdy(sp); vec3 r1 = cross(sy, sn), r2 = cross(sn, sx);
+  float det = dot(sx, r1)*fd; vec3 grad = sign(det)*(dH.x*r1 + dH.y*r2);
+  return normalize(abs(det)*sn - grad); }
+`;
+const VOL_FRAG = `
+vec3 rd = normalize(vObj - uCamObj);
+vec3 ro = (vObj - uMin)/uVox;
+vec3 st = sign(rd); st = mix(vec3(1.0), st, abs(st));
+vec3 inv = 1.0/max(abs(rd), vec3(1e-5));
+ivec3 c = ivec3(clamp(floor(ro - vObjN*0.5), vec3(0.0), uDims - 1.0));
+vec3 tMax = (st*(vec3(c) - ro) + max(st, 0.0))*inv;
+int ax = abs(vObjN.x) > 0.5 ? 0 : (abs(vObjN.y) > 0.5 ? 1 : 2);
+float tt = 0.0; bool hit = false; float val = 0.0; ivec3 prev = c - ivec3(round(vObjN));
+for(int i = 0; i < ${MARCH}; i++){
+  val = fetchV(c);
+  if(val > 0.5/255.0){ hit = true; break; }
+  prev = c;
+  if(tMax.x < tMax.y && tMax.x < tMax.z){ c.x += int(st.x); tt = tMax.x; tMax.x += inv.x; ax = 0; }
+  else if(tMax.y < tMax.z){ c.y += int(st.y); tt = tMax.y; tMax.y += inv.y; ax = 1; }
+  else { c.z += int(st.z); tt = tMax.z; tMax.z += inv.z; ax = 2; }
+  if(!inV(c)) break;
+}
+if(!hit) discard;
+vec3 hp = ro + rd*tt;
+vec3 fN = vec3(0.0); fN[ax] = -st[ax];
+// smooth normal from the occupancy gradient (two rings), blended with the voxel face
+vec3 gr = vec3(
+  occN(c-ivec3(1,0,0)) - occN(c+ivec3(1,0,0)) + 0.5*(occN(c-ivec3(2,0,0)) - occN(c+ivec3(2,0,0))),
+  occN(c-ivec3(0,1,0)) - occN(c+ivec3(0,1,0)) + 0.5*(occN(c-ivec3(0,2,0)) - occN(c+ivec3(0,2,0))),
+  occN(c-ivec3(0,0,1)) - occN(c+ivec3(0,0,1)) + 0.5*(occN(c-ivec3(0,0,2)) - occN(c+ivec3(0,0,2))));
+vec3 vN = fN;
+float gl = length(gr);
+if(gl > 0.01) vN = normalize(fN*0.4 + gr/gl);
+// ambient occlusion from neighbouring voxels
+const vec3 K[6] = vec3[6](vec3(1,0,0), vec3(-1,0,0), vec3(0,1,0), vec3(0,-1,0), vec3(0,0,1), vec3(0,0,-1));
+float oc = 0.0;
+for(int k = 0; k < 6; k++){ vec3 d = normalize(vN + K[k]*0.8); oc += occL(c + ivec3(floor(d*${AO1} + 0.5))) + 0.7*occL(c + ivec3(floor(d*${AO2} + 0.5))); }
+float ao = 1.0 - oc/(6.0*1.7);
+// hard sun shadow: DDA toward the key light through the voxel field
+float sShadow = 1.0;
+{
+  vec3 L = normalize(uLightObj);
+  vec3 so = vec3(prev) + 0.5;
+  ivec3 q = prev;
+  vec3 ls = sign(L); ls = mix(vec3(1.0), ls, abs(ls));
+  vec3 li = 1.0/max(abs(L), vec3(1e-5));
+  vec3 lm = (ls*(vec3(q) - so) + max(ls, 0.0))*li;
+  for(int i = 0; i < ${SHSTEPS}; i++){
+    if(lm.x < lm.y && lm.x < lm.z){ q.x += int(ls.x); lm.x += li.x; }
+    else if(lm.y < lm.z){ q.y += int(ls.y); lm.y += li.y; }
+    else { q.z += int(ls.z); lm.z += li.z; }
+    if(!inV(q)) break;
+    if(sol(q) > 0.5){ sShadow = 0.0; break; }
+  }
+  sShadow = mix(0.12, 1.0, sShadow);
+}
+float code = floor(val*255.0 + 0.5);
+float loose = step(127.5, code);
+float tint = loose > 0.5 ? (code - 128.0)/127.0 : (code - 1.0)/126.0;
+vec3 P = hp*${(2.2 / RS).toFixed(3)};
+vec3 gid = floor(P); float gh = hashV(gid);
+float fw = clamp(length(fwidth(P))*1.1 - 0.25, 0.0, 1.0);
+vec3 gf = fract(P) - 0.5;
+float dome = sqrt(max(0.0, 0.3 - dot(gf, gf)));
+float grain = mix(dome*1.3 + vnoiseV(P*1.9)*0.35, 0.55, fw);
+float sH = grain*0.0012;
+float v = mix(tint, gh, 0.55*(1.0-fw));
+vec3 sc = mix(vec3(0.38,0.175,0.105), vec3(0.62,0.35,0.22), smoothstep(0.1, 0.9, v));
+sc = mix(sc, vec3(0.06,0.04,0.035), step(0.95, gh)*(1.0-fw)*0.9);
+sc = mix(sc, vec3(0.88,0.82,0.76), step(0.982, fract(gh*7.13))*(1.0-fw)*0.65);
+sc *= mix(0.86, 1.08, grain);
+sc *= mix(0.84, 1.0, loose);
+float behind = clamp((uDims.z - hp.z)/${(12 * RS).toFixed(1)}, 0.0, 1.0);
+sc *= mix(1.0, 0.82, behind);                       // moister sand deeper behind the glass
+float sAO = mix(0.1, 1.0, ao*ao);
+diffuseColor.rgb = sc;
+float sRough = mix(0.8, 0.95, loose);
+vec4 clipP = uMVP * vec4(uMin + hp*uVox, 1.0);
+gl_FragDepth = clamp(clipP.z/clipP.w*0.5 + 0.5, 0.0, 1.0);   // true depth of the sand surface
+`;
+const volU = {uVol: {value: volTex}, uDims: {value: new THREE.Vector3(VX, VY, VZ)}, uMin: {value: volSize.clone().multiplyScalar(-0.5)}, uVox: {value: VOX},
+  uCamObj: {value: new THREE.Vector3()}, uLightObj: {value: new THREE.Vector3(0, 1, 0)}, uNM: {value: new THREE.Matrix3()}, uMVP: {value: new THREE.Matrix4()}, uAtlas: {value: null}, uTX: {value: ATX}};
+const volMat = new THREE.MeshStandardMaterial({roughness: 0.9, metalness: 0});
+volMat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, volU);
+  sh.vertexShader = 'varying vec3 vObj; varying vec3 vObjN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position; vObjN = normal;');
+  sh.fragmentShader = VOL_HEAD + sh.fragmentShader
+    .replace('#include <map_fragment>', VOL_FRAG)
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = sRough;')
+    .replace('#include <normal_fragment_maps>', 'normal = normalize(uNM * vN);\nnormal = perturbV(-vViewPosition, normal, vec2(dFdx(sH), dFdy(sH)), faceDirection);')
+    .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= sAO; reflectedLight.indirectSpecular *= sAO; reflectedLight.directDiffuse *= sShadow*mix(1.0, sAO, 0.4); reflectedLight.directSpecular *= sShadow*sAO;');
+};
+if (simGPU) volMat.defines.ATLAS = '';
+volMat.customProgramCacheKey = () => 'vox-v1' + (simGPU ? 'a' : '');
+const vol = new THREE.Mesh(new THREE.BoxGeometry(volSize.x, volSize.y, volSize.z), volMat);
+vol.position.set(0, T + volSize.y / 2, 0); terr.add(vol);
+{ // invisible stand-in so the sand body still casts a shadow on the table (the raymarched box itself includes the air above)
+  const sc = new THREE.Mesh(new THREE.BoxGeometry(innerW, SAND_TOP - T, D - 2 * T), new THREE.MeshBasicMaterial({colorWrite: false, depthWrite: false}));
+  sc.position.y = T + (SAND_TOP - T) / 2; sc.castShadow = true; terr.add(sc);
+}
+
+// upper chamber: packed sand block, vent hole, rock, plant
+let rock;
+// JS value noise
+const h3 = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+function vn3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  let fx = x - xi, fy = y - yi, fz = z - zi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(h3(xi, yi, zi), h3(xi + 1, yi, zi), fx), L(h3(xi, yi + 1, zi), h3(xi + 1, yi + 1, zi), fx), fy),
+           L(L(h3(xi, yi, zi + 1), h3(xi + 1, yi, zi + 1), fx), L(h3(xi, yi + 1, zi + 1), h3(xi + 1, yi + 1, zi + 1), fx), fy), fz);
+}
+{ // lava rock
+  let g = new THREE.IcosahedronGeometry(1, 3); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const r = 1 + 0.42 * (vn3(x * 1.7 + 3, y * 1.7, z * 1.7) - 0.5) + 0.18 * (vn3(x * 4.2, y * 4.2 + 5, z * 4.2) - 0.5);
+    p.setXYZ(i, x * r, y * r, z * r);
+  }
+  g.computeVertexNormals();
+  rock = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({color: 0x2f2c2c, roughness: 0.82, flatShading: true, sheen: 0.3, sheenColor: 0x665f5a}));
+  rock.scale.set(0.085, 0.052, 0.07); rock.rotation.set(0.2, 0.7, 0.1);
+  rock.position.set(0.04, SAND_TOP + 0.03, 0.03); rock.castShadow = rock.receiveShadow = true; terr.add(rock);
+}
+let plant;
+{ // air plant (Tillandsia-like) as one merged ribbon mesh
+  const pos = [], nor = [], cl = [], ind = [];
+  let s = 11; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const base = new THREE.Color(0.42, 0.5, 0.36), tip = new THREE.Color(0.1, 0.32, 0.07);
+  const d = new THREE.Vector3(), sv = new THREE.Vector3(), nn = new THREE.Vector3(), pp = new THREE.Vector3(), c = new THREE.Color();
+  for (let b = 0; b < 38; b++) {
+    const az = R() * Math.PI * 2, el = 0.15 + R() * 0.95, len = 0.07 + R() * 0.13, w = 0.006 + R() * 0.004, curl = 0.5 + R() * 1.1, segs = 9;
+    pp.set(Math.cos(az) * 0.006, 0, Math.sin(az) * 0.006);
+    sv.set(-Math.sin(az), 0, Math.cos(az));
+    const v0 = pos.length / 3;
+    for (let k = 0; k <= segs; k++) {
+      const t = k / segs, pitch = el * (0.45 + t * curl);
+      d.set(Math.sin(pitch) * Math.cos(az), Math.cos(pitch), Math.sin(pitch) * Math.sin(az));
+      if (k) pp.addScaledVector(d, len / segs);
+      const wt = w * Math.pow(1 - t, 0.7) + 0.0004;
+      nn.crossVectors(sv, d).normalize();
+      c.copy(base).lerp(tip, Math.min(1, t * 1.4));
+      for (const sg of [-1, 1]) { pos.push(pp.x + sv.x * wt * sg / 2, pp.y + sv.y * wt * sg / 2, pp.z + sv.z * wt * sg / 2); nor.push(nn.x, nn.y, nn.z); cl.push(c.r, c.g, c.b); }
+      if (k) { const a = v0 + (k - 1) * 2; ind.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3));
+  g.setIndex(ind);
+  plant = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({vertexColors: true, roughness: 0.55, sheen: 0.7, sheenRoughness: 0.45, sheenColor: 0xdfe8d2, side: THREE.DoubleSide}));
+  plant.position.set(-0.1, SAND_TOP, -0.03); plant.castShadow = true; terr.add(plant);
+}
+
+// ---------- terrain generation (3D) ----------
+function rng(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const vin = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < VX && y < VY && z < VZ;
+const vfree = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < VX && y < VY && z < VZ && vox[x + y * VX + z * SXY] === 0;
+function carveSphere(cx, cy, cz, r) {
+  const r2 = r * r;
+  for (let z = Math.floor(cz - r); z <= cz + r; z++) for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+    if (!vin(x, y, z)) continue; const dx = x + .5 - cx, dy = y + .5 - cy, dz = z + .5 - cz;
+    if (dx * dx + dy * dy + dz * dz <= r2) vox[x + y * VX + z * SXY] = 0;
+  }
+}
+function carveChamber(c, R) {
+  const co = Math.cos(c.rot), si = Math.sin(c.rot), m = Math.max(c.rx, c.ry) * 1.25 + 2, ph = R() * 6.28;
+  for (let z = Math.floor(c.z - c.rz - 2); z <= c.z + c.rz + 2; z++) for (let y = Math.floor(c.y - m); y <= c.y + m; y++) for (let x = Math.floor(c.x - m); x <= c.x + m; x++) {
+    if (!vin(x, y, z)) continue;
+    const dx = x + .5 - c.x, dy = y + .5 - c.y, dz = z + .5 - c.z, u = (dx * co + dy * si) / c.rx, v = (-dx * si + dy * co) / c.ry, w = dz / c.rz;
+    const a = Math.atan2(v, u), wob = 1 + 0.13 * Math.sin(a * 3 + ph) + 0.06 * Math.sin(a * 5 + ph * 2) + 0.05 * Math.sin(dz * 0.6 + ph);
+    if (u * u + v * v + w * w <= wob * wob) vox[x + y * VX + z * SXY] = 0;
+  }
+}
+function carveTube(a, b, r, R) {
+  const L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, n = Math.ceil(L / 0.8), px = -(b.y - a.y) / L, py = (b.x - a.x) / L;
+  const amp = 2 + R() * 4, f = 1 + R() * 1.5, ph = R() * 6.28, zamp = R() * 1.5;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, s = Math.sin(t * Math.PI), w = s * amp * Math.sin(t * Math.PI * f + ph);
+    carveSphere(a.x + (b.x - a.x) * t + px * w, a.y + (b.y - a.y) * t + py * w, a.z + (b.z - a.z) * t + s * zamp * Math.sin(t * 7 + ph), r * (0.88 + 0.24 * Math.sin(t * 9 + ph)));
+  }
+}
+let chambers = [];
+function generate(seed) {
+  const R = rng(seed);
+  for (let z = 0; z < VZ; z++) for (let y = 0; y < VY; y++) for (let x = 0; x < VX; x++) {
+    const band = Math.sin(y * 0.13 + Math.sin(x * 0.07 + z * 0.05) * 1.3) * 0.22;
+    vox[x + y * VX + z * SXY] = y < VYS ? 1 + Math.max(0, Math.min(125, ((0.5 + band + (R() - 0.5) * 0.6) * 126) | 0)) : 0;
+  }
+  chambers = [];
+  const rows = 5, s = 0.0098 / VOX;
+  for (let r = 0; r < rows; r++) {
+    const cnt = r % 2 ? 2 : 3, y = VYL * (0.83 - r * 0.165) + (R() - 0.5) * 6 * s;
+    for (let k = 0; k < cnt; k++) {
+      const rz = (6 + R() * 5) * s, front = R() < 0.92;
+      chambers.push({x: (k + 0.5) * VX / cnt + (R() - 0.5) * 14 * s, y: y + (R() - 0.5) * 7 * s, z: front ? VZ - 1 - rz * 0.05 : VZ * (0.25 + R() * 0.4),
+        rx: (8 + R() * 6) * s, ry: (4.5 + R() * 2.2) * s, rz, rot: (R() - 0.5) * 0.55, r});
+    }
+  }
+  for (const c of chambers) carveChamber(c, R);
+  const tr = () => (2.4 + R() * 0.7) * s;
+  const atGlass = c => c.z > VZ - 1 - c.rz ? {x: c.x, y: c.y, z: VZ - 1 - 1.2 * s} : c;
+  for (const c of chambers) {
+    const next = chambers.filter(o => o.r === c.r + 1).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
+    if (next[0]) carveTube(atGlass(c), atGlass(next[0]), tr(), R);
+    if (next[0] && next[0].z < VZ - 1 - next[0].rz && next[1]) carveTube(atGlass(c), atGlass(next[1]), tr(), R);
+    if (next[1] && R() < 0.45) carveTube(atGlass(c), atGlass(next[1]), tr(), R);
+    const side = chambers.find(o => o.r === c.r && o.x > c.x);
+    if (side && R() < 0.45) carveTube(atGlass(c), atGlass(side), tr(), R);
+  }
+  const top = chambers.filter(c => c.r === 0).sort((a, b) => b.x - a.x)[0];
+  // entrance: from the hole in the surface of the upper chamber down to the first chamber
+  const hole = {x: (W * 0.33 + volSize.x / 2) / VOX, y: VYS + 3, z: (0.04 + volSize.z / 2) / VOX};
+  carveTube(hole, {x: hole.x, y: VYL + 2, z: hole.z}, 2.6 * s, R);
+  carveTube({x: hole.x, y: VYL + 2, z: hole.z}, atGlass(top), 2.8 * s, R);
+  // excavated loose sand lying on chamber floors
+  for (const c of chambers) if (R() < 0.65) {
+    for (let z = Math.floor(c.z - c.rz); z <= c.z + c.rz; z++) for (let y = Math.floor(c.y - c.ry - 2); y <= c.y - c.ry * 0.3; y++) for (let x = Math.floor(c.x - c.rx * 1.2); x <= c.x + c.rx * 1.2; x++) {
+      if (!vin(x, y, z)) continue; const i = x + y * VX + z * SXY;
+      if (vox[i] === 0 && R() < 0.9) vox[i] = 128 + ((R() * 126) | 0);
+    }
+  }
+  vvx.fill(0); vvy.fill(0); mv.fill(0); act.fill(40); recountLoose(); dirtyAll();
+}
+
+// ---------- 3D granular simulation ----------
+// voxel ≈ 1.2 mm → g ≈ 8 000 voxel/s², integrated at 120 Hz (≈0.55 voxel/step²); speed capped for stable collisions.
+// Only 8³ chunks that recently changed are simulated, swept in gravity order.
+// g = 9.81 m/s² expressed in voxels per (1/120 s)², speed cap scales with resolution so grains fall equally fast in any setting
+const ACC = 9.81 / (VOX * 0.12) / 14400, VMAX = Math.min(12, Math.max(4, Math.round(4 * RS))), FRICT = 0.5;
+// velocities stored as Int8 (VS steps per voxel/step) to keep large grids small
+const VS = 120 / VMAX, IVS = 1 / VS, q8 = v => Math.max(-127, Math.min(127, Math.round(v * VS)));
+const vvx = new Int8Array(VN), vvy = new Int8Array(VN), mv = new Uint8Array(VN);
+const KX = Math.ceil(VX / 8), KY = Math.ceil(VY / 8), KZ = Math.ceil(VZ / 8), KXY = KX * KY, act = new Uint8Array(KXY * KZ);
+const lc = new Int32Array(KXY * KZ); // loose grains per chunk
+const chunkOf = (x, y, z) => (x >> 3) + (y >> 3) * KX + (z >> 3) * KXY;
+let gX = 0, gY = -1, tick = 1;
+let bx0, by0, bz0, bx1, by1, bz1;
+function resetDirty() { bx0 = by0 = bz0 = 1e9; bx1 = by1 = bz1 = -1; }
+function dirtyAll() { bx0 = by0 = bz0 = 0; bx1 = VX - 1; by1 = VY - 1; bz1 = VZ - 1; }
+resetDirty();
+function wakeC(cx, cy, cz) { if (cx >= 0 && cy >= 0 && cz >= 0 && cx < KX && cy < KY && cz < KZ) act[cx + cy * KX + cz * KXY] = 40; }
+function touch(x, y, z) {
+  if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; if (z < bz0) bz0 = z; if (z > bz1) bz1 = z;
+  const cx = x >> 3, cy = y >> 3, cz = z >> 3, lx = x & 7, ly = y & 7, lz = z & 7;
+  wakeC(cx, cy, cz);
+  if (lx === 0) wakeC(cx - 1, cy, cz); else if (lx === 7) wakeC(cx + 1, cy, cz);
+  if (ly === 0) wakeC(cx, cy - 1, cz); else if (ly === 7) wakeC(cx, cy + 1, cz);
+  if (lz === 0) wakeC(cx, cy, cz - 1); else if (lz === 7) wakeC(cx, cy, cz + 1);
+}
+function vmove(i, x, y, z, nx, ny, nz, ux, uy) {
+  const j = nx + ny * VX + nz * SXY;
+  vox[j] = vox[i]; vvx[j] = q8(ux); vvy[j] = q8(uy); mv[j] = tick;
+  const a = chunkOf(x, y, z), b = chunkOf(nx, ny, nz); if (a !== b) { lc[a]--; lc[b]++; }
+  vox[i] = 0; vvx[i] = vvy[i] = 0;
+  touch(x, y, z); touch(nx, ny, nz);
+}
+function solid6(x, y, z) {
+  let n = 0;
+  if (!vin(x - 1, y, z) || vox[i3(x - 1, y, z)]) n++; if (!vin(x + 1, y, z) || vox[i3(x + 1, y, z)]) n++;
+  if (!vin(x, y - 1, z) || vox[i3(x, y - 1, z)]) n++; if (!vin(x, y + 1, z) || vox[i3(x, y + 1, z)]) n++;
+  if (!vin(x, y, z - 1) || vox[i3(x, y, z - 1)]) n++; if (!vin(x, y, z + 1) || vox[i3(x, y, z + 1)]) n++;
+  return n;
+}
+const i3 = (x, y, z) => x + y * VX + z * SXY;
+const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+let D0x, D0y, AX, AY;
+const SL1 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], SL2 = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], LAT = [[0, 0, 0], [0, 0, 0], [0, 0, 1], [0, 0, -1]];
+const set3 = (a, x, y, z) => { a[0] = x; a[1] = y; a[2] = z; };
+function grain(i, x, y, z) {
+  let ux = vvx[i] * IVS + AX, uy = vvy[i] * IVS + AY, sp = Math.hypot(ux, uy);
+  if (sp > VMAX) { const f = VMAX / sp; ux *= f; uy *= f; sp = VMAX; }
+  const n = Math.round(sp);
+  let cx = x, cy = y, hit = false;
+  if (n >= 1) {
+    const dx = ux / sp, dy = uy / sp;
+    for (let s = 1; s <= n; s++) {
+      const tx = Math.round(x + dx * s), ty = Math.round(y + dy * s);
+      if (tx === cx && ty === cy) continue;
+      if (!vfree(tx, ty, z) || (tx !== cx && ty !== cy && !vfree(tx, cy, z) && !vfree(cx, ty, z))) { hit = true; break; }
+      cx = tx; cy = ty;
+    }
+  }
+  if (cx !== x || cy !== y) {
+    if (hit) { const k = 0.22 + Math.random() * 0.2; ux *= k; uy *= k; } // inelastic impact
+    vmove(i, x, y, z, cx, cy, z, ux, uy); return;
+  }
+  if (vfree(x + D0x, y + D0y, z)) { vmove(i, x, y, z, x + D0x, y + D0y, z, ux * 0.5, uy * 0.5); return; }
+  const moving = sp > 1.1;
+  if (moving || Math.random() < FRICT) { // slide down the slope in any of the 8 downhill directions (static friction for resting grains)
+    const v = Math.max(sp * 0.6, 0.5) * 0.7;
+    for (const L of [SL1, SL2]) {
+      const o = (Math.random() * 4) | 0;
+      for (let k = 0; k < 4; k++) {
+        const d = L[(o + k) & 3];
+        if (vfree(x + d[0], y + d[1], z + d[2])) { vmove(i, x, y, z, x + d[0], y + d[1], z + d[2], d[0] * v, d[1] * v); return; }
+      }
+    }
+  }
+  if (moving && Math.random() < 0.5) { // momentum spreads impacting grains sideways
+    const o = (Math.random() * 4) | 0;
+    for (let k = 0; k < 4; k++) {
+      const d = LAT[(o + k) & 3];
+      if (vfree(x + d[0], y + d[1], z + d[2]) && vfree(x + d[0] + D0x, y + d[1] + D0y, z + d[2])) { vmove(i, x, y, z, x + d[0], y + d[1], z + d[2], d[0] * sp * 0.4, d[1] * sp * 0.4); return; }
+    }
+  }
+  vvx[i] = 0; vvy[i] = 0;
+}
+function step() {
+  tick = tick >= 250 ? 1 : tick + 1;
+  let k = Math.round(Math.atan2(gY, gX) / (Math.PI / 4)); k = ((k % 8) + 8) % 8;
+  const d0 = DIRS[k], d1 = DIRS[(k + 1) & 7], d2 = DIRS[(k + 7) & 7], s1 = DIRS[(k + 2) & 7], s2 = DIRS[(k + 6) & 7];
+  D0x = d0[0]; D0y = d0[1];
+  set3(SL1[0], d1[0], d1[1], 0); set3(SL1[1], d2[0], d2[1], 0); set3(SL1[2], d0[0], d0[1], 1); set3(SL1[3], d0[0], d0[1], -1);
+  set3(SL2[0], d1[0], d1[1], 1); set3(SL2[1], d1[0], d1[1], -1); set3(SL2[2], d2[0], d2[1], 1); set3(SL2[3], d2[0], d2[1], -1);
+  set3(LAT[0], s1[0], s1[1], 0); set3(LAT[1], s2[0], s2[1], 0);
+  AX = gX * ACC; AY = gY * ACC;
+  const flip = tick & 1;
+  const xs = gX < -0.2 ? 1 : gX > 0.2 ? -1 : (flip ? 1 : -1);
+  const ys = gY < -0.2 ? 1 : gY > 0.2 ? -1 : (flip ? -1 : 1);
+  if (Math.abs(gY) >= Math.abs(gX)) {
+    for (let a = 0; a < VY; a++) {
+      const y = ys > 0 ? a : VY - 1 - a, cy = y >> 3, yo = y * VX;
+      for (let cz = 0; cz < KZ; cz++) for (let ci = 0; ci < KX; ci++) {
+        const cx = xs > 0 ? ci : KX - 1 - ci; if (!act[cx + cy * KX + cz * KXY]) continue;
+        const x0 = cx * 8, x1 = Math.min(x0 + 8, VX), z1 = Math.min(cz * 8 + 8, VZ);
+        for (let z = cz * 8; z < z1; z++) { const base = z * SXY + yo;
+          for (let xi = 0; xi < x1 - x0; xi++) { const x = xs > 0 ? x0 + xi : x1 - 1 - xi, i = base + x; if (vox[i] >= 128 && mv[i] !== tick) grain(i, x, y, z); } }
+      }
+    }
+  } else {
+    for (let a = 0; a < VX; a++) {
+      const x = xs > 0 ? a : VX - 1 - a, cx = x >> 3;
+      for (let cz = 0; cz < KZ; cz++) for (let ci = 0; ci < KY; ci++) {
+        const cy = ys > 0 ? ci : KY - 1 - ci; if (!act[cx + cy * KX + cz * KXY]) continue;
+        const y0 = cy * 8, y1 = Math.min(y0 + 8, VY), z1 = Math.min(cz * 8 + 8, VZ);
+        for (let z = cz * 8; z < z1; z++) { const base = z * SXY + x;
+          for (let yi = 0; yi < y1 - y0; yi++) { const y = ys > 0 ? y0 + yi : y1 - 1 - yi, i = base + y * VX; if (vox[i] >= 128 && mv[i] !== tick) grain(i, x, y, z); } }
+      }
+    }
+  }
+  for (let c = 0; c < act.length; c++) if (act[c]) act[c]--;
+  // cohesion: packed sand without enough support crumbles into loose grains
+  for (let c = 0, cn = 1500 * RS * RS; c < cn; c++) {
+    const i = (Math.random() * VN) | 0, v = vox[i]; if (v === 0 || v >= 128) continue;
+    const x = i % VX, y = ((i / VX) | 0) % VY, z = (i / SXY) | 0;
+    if (solid6(x, y, z) < 2) { vox[i] = v + 127; lc[chunkOf(x, y, z)]++; touch(x, y, z); }
+  }
+}
+
+// ---------- partial 3D texture upload (only the changed box) ----------
+const gl = renderer.getContext();
+let volReady = false, looseCount = 0;
+function uploadVol() {
+  if (bx1 < 0) return;
+  const p = renderer.properties.get(volTex);
+  if (!volReady || !p.__webglTexture) { volTex.needsUpdate = true; resetDirty(); return; }
+  renderer.state.bindTexture(gl.TEXTURE_3D, p.__webglTexture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, VX); gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT, VY);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, bx0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, by0); gl.pixelStorei(gl.UNPACK_SKIP_IMAGES, bz0);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, bx0, by0, bz0, bx1 - bx0 + 1, by1 - by0 + 1, bz1 - bz0 + 1, gl.RED, gl.UNSIGNED_BYTE, vox);
+  for (const e of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]) gl.pixelStorei(e, 0);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  resetDirty();
+}
+// rock and plant rest on the sand: they sink when the sand under them is dug away
+function surfaceAt(wx, wz) {
+  const x = Math.max(0, Math.min(VX - 1, Math.floor((wx + volSize.x / 2) / VOX))), z = Math.max(0, Math.min(VZ - 1, Math.floor((wz + volSize.z / 2) / VOX)));
+  let best = 0;
+  const rr = Math.round(2 * RS);
+  for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++) {
+    const X = x + dx, Z = z + dz; if (!vin(X, 0, Z)) continue;
+    for (let y = VY - 1; y >= 0; y--) if (vox[X + y * VX + Z * SXY]) { if (y + 1 > best) best = y + 1; break; }
+  }
+  return T + best * VOX;
+}
+function settle(o, off) { const t = surfaceAt(o.position.x, o.position.z) + off; o.position.y += (t - o.position.y) * 0.3; }
+function countLoose() { let n = 0; for (let c = 0; c < lc.length; c++) n += lc[c]; return n; }
+function recountLoose() { lc.fill(0); for (let z = 0; z < VZ; z++) for (let y = 0; y < VY; y++) { const b = y * VX + z * SXY; for (let x = 0; x < VX; x++) if (vox[b + x] >= 128) lc[chunkOf(x, y, z)]++; } }
+
+// ---------- GPU sand simulation (WebGL2) ----------
+// The voxel grid lives in a 2D atlas texture (z-slices tiled side by side) and is updated by fragment shaders:
+// a 2×2×2 block cellular automaton (Margolus neighbourhood with alternating offset) moves every grain in parallel
+// without conflicts; inside each block grains are settled lowest-first along gravity, with probabilistic
+// sideways slides acting as static friction (angle of repose). A second pass crumbles unsupported packed sand.
+const GPU_HEAD = `#define GPU 1
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uSrc; uniform ivec3 uDims; uniform int uTX; uniform float uSeed;
+out vec4 fc;
+float hash(vec3 p){ p = fract(p*vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx+33.33); return fract((p.x+p.y)*p.z); }
+bool inG(ivec3 c){ return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, uDims)); }
+int raw(ivec3 c){ return int(texelFetch(uSrc, ivec2(c.x + (c.z % uTX)*uDims.x, c.y + (c.z / uTX)*uDims.y), 0).r*255.0 + 0.5); }
+ivec3 cellOf(){ ivec2 a = ivec2(gl_FragCoord.xy); return ivec3(a.x % uDims.x, a.y % uDims.y, (a.y / uDims.y)*uTX + a.x / uDims.x); }
+`;
+const QUAD_VS = 'in vec3 position; void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const STEP_FS = GPU_HEAD + `
+uniform ivec3 uOff; uniform int uOrd[8]; uniform ivec3 uMv[9]; uniform float uF1; uniform float uF2;
+uniform vec4 uBrush; uniform int uBMode; uniform float uBP; uniform float uBSeed;
+uniform sampler2D uMask; uniform ivec3 uK; uniform int uAll;
+int code(ivec3 c){
+  if(!inG(c)) return 300;                        // wall / outside: never moves, never accepts
+  int v = raw(c);
+  if(uBMode > 0){                                // brush edits are applied identically by every block that reads the cell
+    float dd = length(vec3(c) + 0.5 - uBrush.xyz);
+    if(dd <= uBrush.w){
+      if(uBMode == 1){ if(dd < uBrush.w*0.65) v = 0; else if(v > 0 && v < 128) v += 127; }
+      else if(uBMode == 2){ if(v == 0 && hash(vec3(c) + uBSeed*17.0) < uBP) v = 128 + int(hash(vec3(c)*1.37 + uBSeed)*126.0); }
+      else if(uBMode == 3){ if(v >= 128) v -= 127; }
+    }
+  }
+  return v;
+}
+bool in2(ivec3 t){ return all(greaterThanEqual(t, ivec3(0))) && all(lessThan(t, ivec3(2))); }
+void main(){
+  ivec3 c = cellOf();
+  if(c.z >= uDims.z){ fc = vec4(0.0); return; }
+  ivec3 o = ((c - uOff + 2) / 2) * 2 - 2 + uOff;
+  if(uAll == 0){                                  // skip resting regions: the whole block decides together, so nothing is half-applied
+    ivec3 oc = max(o, ivec3(0)) / 8;
+    vec4 m = texelFetch(uMask, ivec2(oc.x + oc.z*uK.x, oc.y), 0);
+    bool act = m.r > 0.0 || m.g > 0.0;
+    if(!act && uBMode > 0) act = length(vec3(o) + 1.0 - uBrush.xyz) <= uBrush.w + 2.5;
+    if(!act) discard;                             // both buffers already hold identical data here
+  }
+  int v[8];
+  for(int i = 0; i < 8; i++) v[i] = code(o + ivec3(i & 1, (i >> 1) & 1, i >> 2));
+  float r = hash(vec3(o) + uSeed);
+  for(int k = 0; k < 8; k++){
+    int i = uOrd[k];
+    if(v[i] < 128 || v[i] > 255) continue;
+    ivec3 p = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+    bool moved = false;
+    ivec3 t = p + uMv[0];
+    if(in2(t)){ int j = t.x + t.y*2 + t.z*4; if(v[j] == 0){ v[j] = v[i]; v[i] = 0; moved = true; } }
+    if(!moved && fract(r*13.71 + float(k)*0.618) < uF1){
+      int s = int(fract(r*7.31 + float(k)*0.37)*4.0);
+      for(int m = 0; m < 4; m++){ t = p + uMv[1 + ((s + m) & 3)];
+        if(in2(t)){ int j = t.x + t.y*2 + t.z*4; if(v[j] == 0){ v[j] = v[i]; v[i] = 0; moved = true; break; } } }
+    }
+    if(!moved && fract(r*29.13 + float(k)*0.414) < uF2){
+      int s = int(fract(r*3.77 + float(k)*0.71)*4.0);
+      for(int m = 0; m < 4; m++){ t = p + uMv[5 + ((s + m) & 3)];
+        if(in2(t)){ int j = t.x + t.y*2 + t.z*4; if(v[j] == 0){ v[j] = v[i]; v[i] = 0; break; } } }
+    }
+  }
+  ivec3 me = c - o;
+  int ov = v[me.x + me.y*2 + me.z*4];
+  fc = vec4(float(ov > 255 ? 0 : ov)/255.0, 0.0, 0.0, 1.0);
+}`;
+const CRUMBLE_FS = GPU_HEAD + `
+uniform int uTh; uniform float uP; uniform sampler2D uMask; uniform ivec3 uK; uniform int uAll;
+int nb(ivec3 c){ if(!inG(c)) return c.y >= uDims.y ? 0 : 1; return raw(c) > 0 ? 1 : 0; }
+void main(){
+  ivec3 c = cellOf();
+  if(c.z >= uDims.z){ fc = vec4(0.0); return; }
+  if(uAll == 0){ ivec3 oc = c / 8; vec4 m = texelFetch(uMask, ivec2(oc.x + oc.z*uK.x, oc.y), 0); if(m.r == 0.0 && m.g == 0.0) discard; }
+  int v = raw(c);
+  if(v > 0 && v < 128){
+    int n = nb(c + ivec3(1,0,0)) + nb(c - ivec3(1,0,0)) + nb(c + ivec3(0,1,0)) + nb(c - ivec3(0,1,0)) + nb(c + ivec3(0,0,1)) + nb(c - ivec3(0,0,1));
+    if(n < uTh && hash(vec3(c) + uSeed) < uP) v += 127;
+  }
+  fc = vec4(float(v)/255.0, 0.0, 0.0, 1.0);
+}`;
+// activity mask, one texel per 8³ chunk: R = a grain in it (or a neighbour chunk) could move, G = was active one period ago
+const MASK_FS = GPU_HEAD + `
+uniform ivec3 uMv[9]; uniform ivec3 uK;
+bool freeAt(ivec3 t){ return inG(t) && raw(t) == 0; }
+void main(){
+  ivec2 a = ivec2(gl_FragCoord.xy);
+  ivec3 ch = ivec3(a.x % uK.x, a.y, a.x / uK.x);
+  ivec3 b = ch*8;
+  bool un = false;
+  for(int i = 0; i < 512 && !un; i++){
+    ivec3 c = b + ivec3(i & 7, (i >> 3) & 7, i >> 6);
+    if(!inG(c)) continue;
+    if(raw(c) < 128) continue;
+    for(int m = 0; m < 9; m++) if(freeAt(c + uMv[m])){ un = true; break; }
+  }
+  fc = vec4(un ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+}`;
+const DILATE_FS = GPU_HEAD + `
+uniform sampler2D uRaw; uniform sampler2D uPrev; uniform ivec3 uK; uniform int uAll;
+void main(){
+  ivec2 a = ivec2(gl_FragCoord.xy);
+  ivec3 ch = ivec3(a.x % uK.x, a.y, a.x / uK.x);
+  float r = float(uAll);
+  for(int dz = -1; dz <= 1; dz++) for(int dy = -1; dy <= 1; dy++) for(int dx = -1; dx <= 1; dx++){
+    ivec3 q = ch + ivec3(dx, dy, dz);
+    if(any(lessThan(q, ivec3(0))) || any(greaterThanEqual(q, uK))) continue;
+    r = max(r, texelFetch(uRaw, ivec2(q.x + q.z*uK.x, q.y), 0).r);
+  }
+  fc = vec4(r, texelFetch(uPrev, a, 0).r, 0.0, 1.0);
+}`;
+// tiny query pass: pixel 0 = first solid voxel along the pointer ray, pixels 1/2 = sand height under rock and plant
+const QUERY_FS = GPU_HEAD + `
+uniform vec3 uRo; uniform vec3 uRd; uniform ivec2 uC1; uniform ivec2 uC2;
+vec4 enc(ivec3 c, bool hit){ return vec4(float(c.x & 255), float(c.y & 255), float(c.z & 255), float((c.x >> 8) + (c.y >> 8)*4 + (hit ? 64 : 0)))/255.0; }
+int colTop(ivec2 col){
+  int top = 0;
+  for(int dz = -1; dz <= 1; dz++) for(int dx = -1; dx <= 1; dx++){
+    ivec3 q = ivec3(col.x + dx, 0, col.y + dz);
+    if(q.x < 0 || q.z < 0 || q.x >= uDims.x || q.z >= uDims.z) continue;
+    for(int k = 0; k < 4096; k++){ int y = uDims.y - 1 - k; if(y < top) break; if(raw(ivec3(q.x, y, q.z)) > 0){ top = y + 1; break; } }
+  }
+  return top;
+}
+void main(){
+  int px = int(gl_FragCoord.x);
+  if(px == 0){
+    vec3 ro = uRo, rd = uRd;
+    ivec3 c = ivec3(floor(ro));
+    vec3 st = sign(rd); st = mix(vec3(1.0), st, abs(st));
+    vec3 inv = 1.0/max(abs(rd), vec3(1e-5));
+    vec3 tm = (st*(vec3(c) - ro) + max(st, 0.0))*inv;
+    bool hit = false;
+    for(int i = 0; i < 4096; i++){
+      if(inG(c) && raw(c) > 0){ hit = true; break; }
+      if(tm.x < tm.y && tm.x < tm.z){ c.x += int(st.x); tm.x += inv.x; }
+      else if(tm.y < tm.z){ c.y += int(st.y); tm.y += inv.y; }
+      else { c.z += int(st.z); tm.z += inv.z; }
+      if(any(lessThan(c, ivec3(-1))) || any(greaterThan(c, uDims))) break;
+    }
+    fc = enc(hit ? c : ivec3(0), hit);
+  } else {
+    fc = enc(ivec3(0, colTop(px == 1 ? uC1 : uC2), 0), true);
+  }
+}`;
+let gpu = null;
+function initGPU() {
+  const rtOpt = {format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false};
+  const AW = ATX * VX, AH = ATY * VY;
+  const rtA = new THREE.WebGLRenderTarget(AW, AH, rtOpt), rtB = new THREE.WebGLRenderTarget(AW, AH, rtOpt);
+  const initData = new Uint8Array(AW * AH);
+  const initTex = new THREE.DataTexture(initData, AW, AH, THREE.RedFormat, THREE.UnsignedByteType);
+  initTex.unpackAlignment = 1; initTex.minFilter = initTex.magFilter = THREE.NearestFilter;
+  const common = {uSrc: {value: initTex}, uDims: {value: [VX, VY, VZ]}, uTX: {value: ATX}, uSeed: {value: 0}};
+  const mk = (fs, extra) => new THREE.RawShaderMaterial({glslVersion: THREE.GLSL3, vertexShader: QUAD_VS, fragmentShader: fs, uniforms: Object.assign({}, common, extra), depthTest: false, depthWrite: false});
+  const iv = () => ({value: new THREE.Vector3()});
+  const stepMat = mk(STEP_FS, {uOff: {value: [0, 0, 0]}, uOrd: {value: [0, 1, 2, 3, 4, 5, 6, 7]}, uMv: {value: new Int32Array(27)}, uF1: {value: 0.75}, uF2: {value: 0.45},
+    uBrush: {value: new THREE.Vector4()}, uBMode: {value: 0}, uBP: {value: 0}});
+  const crumbleMat = mk(CRUMBLE_FS, {uTh: {value: 2}, uP: {value: 1}});
+  const queryMat = mk(QUERY_FS, {uRo: iv(), uRd: iv(), uC1: {value: [0, 0]}, uC2: {value: [0, 0]}});
+  // integer vector uniforms are plain arrays (three uploads them with uniform*iv)
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), stepMat); quad.frustumCulled = false;
+  const qScene = new THREE.Scene(); qScene.add(quad);
+  const qCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const queryRT = new THREE.WebGLRenderTarget(3, 1, {depthBuffer: false});
+  const KK = [Math.ceil(VX / 8), Math.ceil(VY / 8), Math.ceil(VZ / 8)], mOpt = {minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false};
+  const maskRaw = new THREE.WebGLRenderTarget(KK[0] * KK[2], KK[1], mOpt), maskA = new THREE.WebGLRenderTarget(KK[0] * KK[2], KK[1], mOpt), maskB = new THREE.WebGLRenderTarget(KK[0] * KK[2], KK[1], mOpt);
+  const maskMat = mk(MASK_FS, {uMv: {value: new Int32Array(27)}, uK: {value: KK}});
+  const dilateMat = mk(DILATE_FS, {uRaw: {value: maskRaw.texture}, uPrev: {value: maskA.texture}, uK: {value: KK}, uAll: {value: 0}});
+  for (const m of [stepMat, crumbleMat]) Object.assign(m.uniforms, {uMask: {value: maskA.texture}, uK: {value: KK}, uAll: {value: 1}});
+  stepMat.uniforms.uBSeed = {value: 0};
+  const qBuf = new Uint8Array(12);
+  gpu = {rtA, rtB, initTex, initData, cur: initTex, stepMat, crumbleMat, queryMat, quad, qScene, qCam, queryRT, qBuf, tick: 0, pendingBrush: null, busy: false, AW, AH,
+    KK, maskRaw, maskA, maskB, curMask: maskA, maskMat, dilateMat, force: 2, forceMask: 2, brushLeft: 0, activeFrac: 1, maskBuf: new Uint8Array(KK[0] * KK[2] * KK[1] * 4), maskBusy: false};
+  loadGPU();
+}
+// copy the CPU-generated grid into the atlas layout and start from it
+function loadGPU() {
+  const g = gpu, d = g.initData;
+  d.fill(0);
+  for (let z = 0; z < VZ; z++) {
+    const ox = (z % ATX) * VX, oy = ((z / ATX) | 0) * VY;
+    for (let y = 0; y < VY; y++) { const src = y * VX + z * SXY, dst = (oy + y) * g.AW + ox; d.set(vox.subarray(src, src + VX), dst); }
+  }
+  g.initTex.needsUpdate = true; g.cur = g.initTex;
+  if (g.stepMat) { g.force = 2; g.forceMask = 2; } // the first two steps write every voxel so both buffers start identical
+}
+function gpuPass(mat) {
+  const g = gpu, dst = g.cur === g.rtA.texture ? g.rtB : g.rtA;
+  mat.uniforms.uSrc.value = g.cur; mat.uniforms.uSeed.value = Math.random() * 1000;
+  g.quad.material = mat;
+  // no auto-clear: skipped (discarded) regions must keep their previous contents
+  renderer.autoClear = false;
+  renderer.setRenderTarget(dst); renderer.render(g.qScene, g.qCam); renderer.setRenderTarget(null);
+  renderer.autoClear = true;
+  g.cur = dst.texture;
+}
+const _g3 = new THREE.Vector3();
+function gpuStep(shaking) {
+  const g = gpu, u = g.stepMat.uniforms;
+  // gravity, quantised to the 8 in-plane directions (or random while shaking)
+  let gx = gX, gy = gY, gz = 0;
+  if (shaking) { const a = Math.random() * Math.PI * 2; gx = Math.cos(a); gy = Math.sin(a) * 0.6 - 0.4; gz = (Math.random() - 0.5); }
+  let k = Math.round(Math.atan2(gy, gx) / (Math.PI / 4)); k = ((k % 8) + 8) % 8;
+  const d0 = DIRS[k], d1 = DIRS[(k + 1) & 7], d2 = DIRS[(k + 7) & 7], dz = shaking ? Math.sign(gz) : 0;
+  const mv = [[d0[0], d0[1], dz], [d1[0], d1[1], 0], [d2[0], d2[1], 0], [d0[0], d0[1], 1], [d0[0], d0[1], -1], [d1[0], d1[1], 1], [d1[0], d1[1], -1], [d2[0], d2[1], 1], [d2[0], d2[1], -1]];
+  const mvA = u.uMv.value; mv.forEach((m, i) => { mvA[i * 3] = m[0]; mvA[i * 3 + 1] = m[1]; mvA[i * 3 + 2] = m[2]; });
+  // settle lowest cells of each block first
+  _g3.set(gx, gy, gz);
+  u.uOrd.value = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i, (i & 1) * gx + ((i >> 1) & 1) * gy + (i >> 2) * gz + Math.random() * 1e-3]).sort((a, b) => b[1] - a[1]).map(a => a[0]);
+  if (g.tick % 8 === 0) updateMask(mvA);
+  const o = g.tick & 1; u.uOff.value = [o, o, o]; g.tick++;
+  // a brush edit is applied in two consecutive steps (same seed) so both ping-pong buffers receive it
+  if (g.pendingBrush && !g.brushLeft) { const b = g.pendingBrush; u.uBrush.value.set(b.x, b.y, b.z, b.r); u.uBMode.value = b.mode; u.uBP.value = b.p; u.uBSeed.value = Math.random() * 1000; g.pendingBrush = null; g.brushLeft = 2; }
+  if (g.brushLeft) g.brushLeft--; else u.uBMode.value = 0;
+  const all = shaking || g.force > 0 ? 1 : 0; if (g.force > 0) g.force--;
+  u.uAll.value = all; u.uMask.value = g.curMask.texture;
+  gpuPass(g.stepMat);
+  if (g.tick % 8 === 0) { const c = g.crumbleMat.uniforms; c.uTh.value = 2; c.uP.value = 1; c.uAll.value = 0; c.uMask.value = g.curMask.texture; gpuPass(g.crumbleMat); }
+}
+// recompute which 8³ regions may change during the next 8 steps (grains move at most one voxel per step)
+function updateMask(mvA) {
+  const g = gpu;
+  g.maskMat.uniforms.uMv.value.set(mvA); g.maskMat.uniforms.uSrc.value = g.cur;
+  g.quad.material = g.maskMat; renderer.setRenderTarget(g.maskRaw); renderer.render(g.qScene, g.qCam);
+  const prev = g.curMask, next = prev === g.maskA ? g.maskB : g.maskA, d = g.dilateMat.uniforms;
+  d.uPrev.value = prev.texture; d.uAll.value = g.forceMask > 0 ? 1 : 0; if (g.forceMask > 0) g.forceMask--;
+  g.quad.material = g.dilateMat; renderer.setRenderTarget(next); renderer.render(g.qScene, g.qCam); renderer.setRenderTarget(null);
+  g.curMask = next;
+}
+// share of regions being simulated (read back occasionally for the developer menu)
+function readActive() {
+  const g = gpu; if (g.maskBusy) return; g.maskBusy = true;
+  const n = g.KK[0] * g.KK[1] * g.KK[2];
+  renderer.readRenderTargetPixelsAsync(g.curMask, 0, 0, g.KK[0] * g.KK[2], g.KK[1], g.maskBuf).then(() => {
+    let a = 0; for (let i = 0; i < n; i++) if (g.maskBuf[i * 4] || g.maskBuf[i * 4 + 1]) a++;
+    g.activeFrac = a / n; g.maskBusy = false;
+  }, () => { g.maskBusy = false; });
+}
+function gpuShake() { const c = gpu.crumbleMat.uniforms; c.uTh.value = 5; c.uP.value = 0.5; c.uAll.value = 1; gpuPass(gpu.crumbleMat); gpu.force = 2; gpu.forceMask = 2; }
+// asynchronous query (pointer ray + sand height under rock and plant); results arrive one or two frames later
+function gpuQuery(ray3, onDone) {
+  const g = gpu; if (g.busy) return;
+  const u = g.queryMat.uniforms;
+  if (ray3) { u.uRo.value.set(...ray3.o); u.uRd.value.set(...ray3.d); } else { u.uRo.value.set(-9, -9, -9); u.uRd.value.set(0, -1, 0); }
+  const col = o => [Math.max(0, Math.min(VX - 1, Math.floor((o.position.x + volSize.x / 2) / VOX))), Math.max(0, Math.min(VZ - 1, Math.floor((o.position.z + volSize.z / 2) / VOX)))];
+  u.uC1.value = col(rock); u.uC2.value = col(plant);
+  u.uSrc.value = g.cur; g.quad.material = g.queryMat;
+  renderer.setRenderTarget(g.queryRT); renderer.render(g.qScene, g.qCam); renderer.setRenderTarget(null);
+  g.busy = true;
+  const dec = i => { const b = g.qBuf; return {x: b[i] + ((b[i + 3] & 3) << 8), y: b[i + 1] + (((b[i + 3] >> 2) & 3) << 8), z: b[i + 2], hit: (b[i + 3] & 64) !== 0}; };
+  renderer.readRenderTargetPixelsAsync(g.queryRT, 0, 0, 3, 1, g.qBuf).then(() => { g.busy = false; onDone(dec(0), dec(4).y, dec(8).y); }, () => { g.busy = false; });
+}
+
+// ---------- interaction ----------
+let tool = 'view', painting = false, lastP = null, pointerNDC = new THREE.Vector2();
+const ray = new THREE.Raycaster();
+const hints = {view: 'Ziehen zum Drehen, Mausrad oder zwei Finger zum Zoomen', dig: 'Auf den Sand tippen oder wischen, um zu graben', pour: 'Gedrückt halten, um Sand einzurieseln', pack: 'Über losen Sand wischen, um ihn festzudrücken'};
+document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => {
+  tool = b.dataset.tool;
+  document.querySelectorAll('[data-tool]').forEach(o => o.setAttribute('aria-pressed', o === b));
+  controls.enableRotate = tool === 'view';
+  $('#hint').textContent = hints[tool];
+}));
+const _inv = new THREE.Matrix4(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
+// pointer ray in voxel coordinates, clipped to the sand volume
+function rayVox() {
+  ray.setFromCamera(pointerNDC, camera);
+  _inv.copy(vol.matrixWorld).invert();
+  _o.copy(ray.ray.origin).applyMatrix4(_inv); _d.copy(ray.ray.direction).transformDirection(_inv);
+  const m = volU.uMin.value, o = [(_o.x - m.x) / VOX, (_o.y - m.y) / VOX, (_o.z - m.z) / VOX], d = [_d.x, _d.y, _d.z], dim = [VX, VY, VZ];
+  let t0 = 0, t1 = 1e9;
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]) < 1e-9) { if (o[a] < 0 || o[a] > dim[a]) return null; continue; }
+    let ta = -o[a] / d[a], tb = (dim[a] - o[a]) / d[a]; if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+  }
+  if (t0 > t1) return null;
+  return {o, d, t0, t1, entry: [o[0] + d[0] * (t0 + 0.01), o[1] + d[1] * (t0 + 0.01), o[2] + d[2] * (t0 + 0.01)]};
+}
+function pickVoxel() {
+  const rv = rayVox(); if (!rv) return null;
+  const {o, d, t0, t1} = rv;
+  for (let t = t0 + 0.01; t < t1; t += 0.35) {
+    const x = o[0] + d[0] * t, y = o[1] + d[1] * t, z = o[2] + d[2] * t, xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    if (vin(xi, yi, zi) && vox[i3(xi, yi, zi)]) return {x, y, z, d, hit: true};
+  }
+  const t = (t0 + t1) / 2;
+  return {x: o[0] + d[0] * t, y: o[1] + d[1] * t, z: o[2] + d[2] * t, d, hit: false};
+}
+function brush(p) {
+  if (!p || (!p.hit && tool !== 'pour')) return;
+  const r = (tool === 'dig' ? 4.5 : tool === 'pour' ? 3.5 : 4) * RS, rc = Math.ceil(r), pp = 0.06 / (RS * RS * RS);
+  const off = tool === 'dig' ? 1 : tool === 'pour' && p.hit ? -4 : 0;
+  const cx = p.x + p.d[0] * off, cy = p.y + p.d[1] * off, cz = p.z + p.d[2] * off;
+  for (let dz = -rc; dz <= rc; dz++) for (let dy = -rc; dy <= rc; dy++) for (let dx = -rc; dx <= rc; dx++) {
+    const dd = Math.hypot(dx, dy, dz); if (dd > r) continue;
+    const x = Math.round(cx + dx), y = Math.round(cy + dy), z = Math.round(cz + dz); if (!vin(x, y, z)) continue;
+    const i = i3(x, y, z), v = vox[i];
+    const ch = chunkOf(x, y, z);
+    if (tool === 'dig') { if (dd < r * 0.65) { if (v) { if (v >= 128) lc[ch]--; vox[i] = 0; touch(x, y, z); } } else if (v && v < 128) { vox[i] = v + 127; lc[ch]++; touch(x, y, z); } }
+    else if (tool === 'pour') { if (!v && Math.random() < pp) { vox[i] = 128 + ((Math.random() * 126) | 0); vvx[i] = q8(gX * 1.2); vvy[i] = q8(gY * 1.2); lc[ch]++; touch(x, y, z); } }
+    else if (tool === 'pack') { if (v >= 128) { vox[i] = v - 127; vvx[i] = vvy[i] = 0; lc[ch]--; touch(x, y, z); } }
+  }
+}
+// GPU mode: the hit comes back from the query pass, the edit is applied inside the next simulation step
+let lastRay = null;
+function gpuBrush(h) {
+  const rv = lastRay; if (!rv || tool === 'view') return;
+  let p;
+  if (h.hit) p = {x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5, hit: true};
+  else if (tool === 'pour') { const t = (rv.t0 + rv.t1) / 2; p = {x: rv.o[0] + rv.d[0] * t, y: rv.o[1] + rv.d[1] * t, z: rv.o[2] + rv.d[2] * t, hit: false}; }
+  else return;
+  const off = tool === 'dig' ? 1 : tool === 'pour' && p.hit ? -4 : 0;
+  gpu.pendingBrush = {x: p.x + rv.d[0] * off, y: p.y + rv.d[1] * off, z: p.z + rv.d[2] * off, r: (tool === 'dig' ? 4.5 : tool === 'pour' ? 3.5 : 4) * RS,
+    mode: tool === 'dig' ? 1 : tool === 'pour' ? 2 : 3, p: 0.06 / (RS * RS * RS)};
+}
+let rockT = null, plantT = null;
+function onQuery(h, top1, top2) {
+  rockT = T + top1 * VOX + 0.04; plantT = T + top2 * VOX - 0.004;
+  if (painting) gpuBrush(h);
+}
+function setNDC(e) { const r = canvas.getBoundingClientRect(); pointerNDC.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); }
+canvas.addEventListener('pointerdown', e => { if (tool === 'view' || !e.isPrimary) return; painting = true; setNDC(e); if (simGPU) return; lastP = pickVoxel(); brush(lastP); });
+canvas.addEventListener('pointermove', e => {
+  if (!painting || !e.isPrimary) return; setNDC(e);
+  if (simGPU) return;
+  const p = pickVoxel(); if (!p) return;
+  if (lastP && p.hit && lastP.hit) {
+    const L = Math.hypot(p.x - lastP.x, p.y - lastP.y, p.z - lastP.z), n = Math.min(20, Math.ceil(L / 2));
+    for (let k = 1; k < n; k++) brush({x: lastP.x + (p.x - lastP.x) * k / n, y: lastP.y + (p.y - lastP.y) * k / n, z: lastP.z + (p.z - lastP.z) * k / n, d: p.d, hit: true});
+  }
+  brush(p); lastP = p;
+});
+const stop = () => { painting = false; lastP = null; };
+canvas.addEventListener('pointerup', stop); canvas.addEventListener('pointercancel', stop); canvas.addEventListener('pointerleave', stop);
+
+let tiltTarget = 0, tilt = 0, shakeT = 0;
+const tiltIn = $('#tilt'), tiltOut = $('#tiltv');
+tiltIn.addEventListener('input', () => { tiltTarget = +tiltIn.value; tiltOut.textContent = tiltIn.value + '°'; });
+tiltIn.addEventListener('dblclick', () => { tiltIn.value = 0; tiltTarget = 0; tiltOut.textContent = '0°'; });
+$('#shake').addEventListener('click', () => {
+  shakeT = 0.6;
+  if (simGPU) { gpuShake(); return; }
+  for (let i = 0; i < VN; i++) {
+    const v = vox[i];
+    if (v >= 128) { vvx[i] = q8(vvx[i] * IVS + (Math.random() - .5) * 3 - gX * 2); vvy[i] = q8(vvy[i] * IVS + (Math.random() - .5) * 3 - gY * 2); }
+    else if (v && Math.random() < 0.5) { const x = i % VX, y = ((i / VX) | 0) % VY, z = (i / SXY) | 0; if (solid6(x, y, z) < 5) { vox[i] = v + 127; lc[chunkOf(x, y, z)]++; } }
+  }
+  act.fill(40); dirtyAll();
+});
+$('#reset').addEventListener('click', () => { generate((Math.random() * 1e9) | 0); if (simGPU) loadGPU(); });
+
+// ---------- resize & loop ----------
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w / h < 0.75 ? 34 : 28;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+generate(20261212);
+if (simGPU) initGPU();
+let gpuSteps = isMobile ? 3 : 6;
+try { const v = +localStorage.getItem('ameisenfarm-gpu-steps'); if (v >= 1 && v <= 64) gpuSteps = v; } catch (e) {}
+const _mv = new THREE.Matrix4(), _l = new THREE.Vector3();
+let lastTh = 0;
+const statsEl = $('#stats');
+let last = performance.now(), acc = 0, fT = 0, fN = 0, age = 0, started = false;
+let simMs = 0, simN = 0, simDone = 0, simWant = 0;
+// ---------- developer menu ----------
+const devBtn = $('#devbtn'), devPanel = $('#devpanel'), voxSel = $('#voxsel'), devInfo = $('#devinfo');
+devBtn.addEventListener('click', () => { devPanel.hidden = !devPanel.hidden; devBtn.setAttribute('aria-expanded', !devPanel.hidden); });
+const nf = n => n.toLocaleString('de-DE');
+voxSel.innerHTML = VOX_OPTS.map(mm => {
+  const v = mm / 120, n = Math.round(innerW / v) * Math.floor((SAND_TOP + AIR - T) / v) * Math.floor((D - 2 * T) / v);
+  return `<option value="${mm}"${mm === voxMM ? ' selected' : ''}>${String(mm).replace('.', ',')} mm · ${(n / 1e6).toFixed(1).replace('.', ',')} Mio. Voxel</option>`;
+}).join('');
+const simSel = $('#simsel'), stepsIn = $('#stepsin'), stepsOut = $('#stepsout');
+simSel.value = simGPU ? 'gpu' : 'cpu';
+stepsIn.value = gpuSteps; stepsOut.textContent = gpuSteps;
+if (!simGPU) stepsIn.style.display = $('#stepslab').style.display = 'none';
+stepsIn.addEventListener('input', () => { gpuSteps = +stepsIn.value; stepsOut.textContent = gpuSteps; try { localStorage.setItem('ameisenfarm-gpu-steps', gpuSteps); } catch (e) {} });
+function applyDev() {
+  const mm = +voxSel.value, mode = simSel.value;
+  try { localStorage.setItem('ameisenfarm-voxel-mm', mm); localStorage.setItem('ameisenfarm-sim', mode); } catch (e) {}
+  location.hash = 'vox' + Math.round(mm * 100) + '-' + mode;
+  location.reload();
+}
+voxSel.addEventListener('change', applyDev); simSel.addEventListener('change', applyDev);
+function devStats(fps) {
+  const rows = simGPU ? [['Modus', 'GPU'], ['Raster', `${VX} × ${VY} × ${VZ}`], ['Voxel', nf(VN)], ['Atlas', `${gpu.AW} × ${gpu.AH}`],
+    ['Schritte', gpuSteps + ' pro Bild'], ['Aktive Bereiche', Math.round(gpu.activeFrac * 100) + ' %'], ['CPU-Zeit Sim.', (simN ? simMs / simN : 0).toFixed(2) + ' ms/Bild'], ['Bildrate', Math.round(fps) + ' fps']] : [['Modus', 'CPU'], ['Raster', `${VX} × ${VY} × ${VZ}`], ['Voxel', nf(VN)], ['Speicher', (VN * 4 / 1048576).toFixed(0) + ' MB'], ['Simulation', (simN ? simMs / simN : 0).toFixed(2) + ' ms/Schritt'],
+    ['Aktive Bereiche', nf(act.reduce((a, v) => a + (v ? 1 : 0), 0)) + ' / ' + nf(act.length)], ['Echtzeit', Math.round(simWant ? 100 * simDone / simWant : 100) + ' %'], ['Lose Körner', nf(looseCount)], ['Bildrate', Math.round(fps) + ' fps']];
+  devInfo.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  simMs = 0; simN = 0; simDone = 0; simWant = 0;
+}
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; age += dt;
+  // tilt -> gravity in the voxel frame (y up)
+  tilt += (tiltTarget - tilt) * Math.min(1, dt * 4);
+  const th = tilt * Math.PI / 180;
+  rig.rotation.z = th;
+  const hw = W / 2 + LIP, sx = shakeT > 0 ? Math.sin(now * 0.06) * 0.025 * shakeT : 0;
+  rig.position.set(sx, hw * Math.abs(Math.sin(th)) + CY * Math.cos(th), 0);
+  contact.material.opacity = 0.5 * Math.cos(th) ** 6;
+  shakeT = Math.max(0, shakeT - dt);
+  gX = -Math.sin(th); gY = -Math.cos(th);
+  if (Math.abs(th - lastTh) > 1e-4) { for (let c = 0; c < lc.length; c++) if (lc[c] > 0) act[c] = 40; lastTh = th; } // only regions holding loose sand react to tilting
+
+  if (simGPU) {
+    const ts = performance.now();
+    for (let k = 0; k < gpuSteps; k++) gpuStep(shakeT > 0.25);
+    if (shakeT > 0.25) { gpu.force = 2; gpu.forceMask = 2; }
+    if (!devPanel.hidden && (fN & 15) === 0) readActive();
+    simMs += performance.now() - ts; simN++;
+    volU.uAtlas.value = gpu.cur;
+    if (painting && tool !== 'view') { lastRay = rayVox(); gpuQuery(lastRay && {o: lastRay.entry, d: lastRay.d}, onQuery); }
+    else if ((fN & 7) === 0) gpuQuery(null, onQuery);
+    if (rockT !== null) { rock.position.y += (rockT - rock.position.y) * 0.3; plant.position.y += (plantT - plant.position.y) * 0.3; }
+  } else {
+  if (painting && tool === 'pour') brush(pickVoxel());
+  acc += dt; let n = 0;
+  // fixed 120 Hz physics inside a per-frame time budget: under heavy load the sand runs in slow motion instead of dropping frames
+  const ts = performance.now(), budget = isMobile ? 7 : 9, want = Math.floor(acc * 120);
+  while (acc >= 1 / 120 && n < 3 && (n === 0 || performance.now() - ts < budget)) { step(); acc -= 1 / 120; n++; }
+  if (n) { simMs += (performance.now() - ts) / n; simN++; simDone += n; simWant += Math.max(n, want); }
+  if (acc >= 1 / 120) acc = 0;
+  }
+  plant.rotation.x = Math.sin(now * 0.0007) * 0.03; plant.rotation.z = Math.sin(now * 0.0005 + 1) * 0.03;
+  controls.update();
+  scene.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  _inv.copy(vol.matrixWorld).invert();
+  vol.worldToLocal(volU.uCamObj.value.copy(camera.position));
+  volU.uLightObj.value.copy(_l.copy(sun.position).sub(sun.target.position).transformDirection(_inv));
+  volU.uNM.value.getNormalMatrix(_mv.multiplyMatrices(camera.matrixWorldInverse, vol.matrixWorld));
+  volU.uMVP.value.multiplyMatrices(camera.projectionMatrix, _mv);
+  if (!simGPU) { if ((fN & 3) === 0) { settle(rock, 0.04); settle(plant, -0.004); } uploadVol(); }
+  renderer.render(scene, camera);
+  volReady = true;
+  if (!started) { started = true; loadEl.classList.add('done'); }
+  fT += dt; fN++;
+  if (fT >= 1) {
+    const fps = fN / fT; if (!simGPU) looseCount = countLoose();
+    if (!devPanel.hidden) devStats(fps); else { simMs = 0; simN = 0; simDone = 0; simWant = 0; }
+    statsEl.textContent = Math.round(fps) + ' fps · ' + (simGPU ? 'GPU-Sand' : looseCount.toLocaleString('de-DE') + ' lose Körner');
+    if (age > 4 && fps < 40 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
+    fT = 0; fN = 0;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// hook for a later ant-colony simulation that reads and writes the voxel sand
+window.terrarium = {simGPU, renderer, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, get gravity() { return [gX, gY]; }};
+}
+</script>
+</body>
+</html>
