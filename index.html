@@ -28,6 +28,7 @@ button:hover{background:var(--seg)}
 button[aria-pressed=true]{background:var(--acc);color:#fff}
 button svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tilt select{min-height:36px;font:inherit;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--bg1);color:var(--ink);padding:0 6px}
 .tilt{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:0 4px 0 8px}
 input[type=range]{width:130px;accent-color:var(--acc);height:44px;margin:0;font-size:16px}
 output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(--soft)}
@@ -63,6 +64,8 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <select id="simsel"><option value="cpu">CPU (JavaScript)</option><option value="gpu" disabled>GPU (vorerst deaktiviert)</option></select>
     <label for="stepsin" id="stepslab" style="margin-top:12px">GPU-Schritte pro Bild: <output id="stepsout"></output></label>
     <input type="range" id="stepsin" min="1" max="64" step="1" style="width:100%">
+    <label for="cohin" style="margin-top:12px">Zusammenhalt des Sandes: <output id="cohout"></output></label>
+    <input type="range" id="cohin" min="0" max="100" step="1" style="width:100%">
     <dl id="devinfo"></dl>
     <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
   </section>
@@ -75,6 +78,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <button data-tool="pour" aria-pressed="false" title="Sand einstreuen"><svg viewBox="0 0 24 24"><circle cx="7" cy="5" r="1.2"/><circle cx="13" cy="7" r="1.2"/><circle cx="9" cy="11" r="1.2"/><circle cx="16" cy="12" r="1.2"/><path d="M3 20c3-4 6-5 9-5s6 1 9 5z"/></svg><span>Sand</span></button>
     <button data-tool="pack" aria-pressed="false" title="Verdichten"><svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M8 8.5l4 4 4-4"/><rect x="4" y="16" width="16" height="4" rx="1"/></svg><span>Verdichten</span></button>
   </div>
+  <label class="tilt">Zeit <select id="speed"><option value="1">1×</option><option value="10">10×</option><option value="30" selected>30×</option><option value="100">100×</option></select></label>
   <label class="tilt">Kippen <input type="range" id="tilt" min="-70" max="70" value="0" step="1"><output id="tiltv">0°</output></label>
   <div class="seg">
     <button id="shake" title="Schütteln"><svg viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 8l-1.5 2L4 12M20 8l1.5 2L20 12M4 14l-1.5 2L4 18M20 14l1.5 2L20 18"/></svg><span>Schütteln</span></button>
@@ -442,6 +446,7 @@ function generate(seed) {
   const top = chambers.filter(c => c.r === 0).sort((a, b) => b.x - a.x)[0];
   // entrance: from the hole in the surface of the upper chamber down to the first chamber
   const hole = {x: (W * 0.33 + volSize.x / 2) / VOX, y: VYS + 3, z: (0.015 + volSize.z / 2) / VOX};
+  entrance = hole;
   carveTube(hole, {x: hole.x, y: VYL + 2, z: hole.z}, 2.6 * s, R);
   carveTube({x: hole.x, y: VYL + 2, z: hole.z}, atGlass(top), 2.8 * s, R);
   // excavated loose sand lying on chamber floors
@@ -457,13 +462,15 @@ function generate(seed) {
   obj.fill(0); for (const b of bodies) placeBody(b);
   supSolve(true);
   presettle();
+  resetAnts();
 }
 
 // ---------- 3D granular simulation ----------
 // voxel ≈ 1.2 mm → g ≈ 8 000 voxel/s², integrated at 120 Hz (≈0.55 voxel/step²); speed capped for stable collisions.
 // Only 8³ chunks that recently changed are simulated, swept in gravity order.
 // g = 9.81 m/s² expressed in voxels per (1/120 s)², speed cap scales with resolution so grains fall equally fast in any setting
-const ACC = 9.81 / (VOX * 0.12) / 14400, VMAX = Math.min(12, Math.max(4, Math.round(4 * RS))), FRICT = 0.5;
+const ACC = 9.81 / (VOX * 0.12) / 14400, VMAX = Math.min(12, Math.max(4, Math.round(4 * RS)));
+let FRICT = 0.3; // chance per step that a resting loose grain slides (lower = moister, steeper piles)
 // velocities stored as Int8 (VS steps per voxel/step) to keep large grids small
 const VS = 120 / VMAX, IVS = 1 / VS, q8 = v => Math.max(-127, Math.min(127, Math.round(v * VS)));
 const vvx = new Int8Array(VN), vvy = new Int8Array(VN), mv = new Uint8Array(VN);
@@ -580,7 +587,7 @@ function step() {
     const x = i % VX, y = ((i / VX) | 0) % VY, z = (i / SXY) | 0;
     if (solid6(x, y, z) < 2) { vox[i] = v + 127; lc[chunkOf(x, y, z)]++; touch(x, y, z); }
   }
-  if (tick & 1) for (const b of bodies) bodyStep(b);
+  if (tick & 1) bodiesStep();
   stepN++;
   for (let r = recheck.length - 1; r >= 0; r--) if (recheck[r].t <= stepN) { const b = recheck[r].b; recheck.splice(r, 1); supDirty(b[0], b[1], b[2], b[3], b[4], b[5]); }
   if (supFull && --supFull === 0) supSolve(true); // after tilting: once the tank is held still
@@ -612,8 +619,13 @@ function uploadVol() {
 // undercut ceilings do not). Floor and rigid bodies carry fully. Packed sand farther than SPAN from real support breaks off and falls;
 // under a resting body the allowed span is shorter because it carries the extra weight.
 let SPAN, SPAN_L, SCAP;
-function setCohesion(spanMM) { SPAN = Math.min(240, Math.max(20, Math.round(3 * spanMM / voxMM))); SPAN_L = Math.round(SPAN * 0.45); SCAP = SPAN + 4; }
-setCohesion(11);
+function setCohesion(spanMM) { SPAN = Math.min(240, Math.max(6, Math.round(3 * spanMM / voxMM))); SPAN_L = Math.round(SPAN * 0.45); SCAP = SPAN + 4; }
+// developer slider 0..100 %: free span of packed sand 3..40 mm, loose grains slide less the moister the sand
+let cohesion = 50;
+try { const v = localStorage.getItem('ameisenfarm-cohesion'); if (v !== null && +v >= 0 && +v <= 100) cohesion = +v; } catch (e) {}
+const cohesionSpan = c => 3 + 37 * (c / 100) ** 1.5;
+function applyCohesion(c) { cohesion = c; setCohesion(cohesionSpan(c)); FRICT = 0.6 - 0.5 * c / 100; }
+applyCohesion(cohesion);
 const atGlass = (x, z) => x === 0 || z === 0 || x === VX - 1 || z === VZ - 1;
 const sup = new Uint8Array(VN), obj = new Uint8Array(VN); // obj: 0 free, else id of the rigid body occupying the voxel
 let sb = null, supFull = 0, movedN = 0;
@@ -722,10 +734,7 @@ function supSolve(full, bb) {
   return n;
 }
 
-// ---------- rigid bodies: rock and plant lie on the sand with their weight ----------
-// Each body occupies voxels in obj[] (grains collide with it). Without contact it falls; if its contact
-// carries too little (packed counts fully, loose sand only partly: it gives way) it sinks, crushing and pushing
-// the sand aside; if all support lies on one side of its centre it tips over that edge.
+// ---------- rigid bodies ----------
 const DISP = [];
 for (let z = -6; z <= 6; z++) for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) { const d = Math.hypot(x, y, z); if (d > 0 && d <= 6) DISP.push([x, y, z, d + (y < 0 ? 2.5 : 0)]); }
 DISP.sort((a, b) => a[3] - b[3]);
@@ -741,110 +750,391 @@ function displace(j) { // a grain that is in the way of a body is pushed to the 
   }
   touch(x, y, z); // no room: the grain stays hidden inside the body and is pushed out later
 }
-const _q = new THREE.Quaternion(), _bv = new THREE.Vector3(), _ax = new THREE.Vector3();
-function bodyCells(b) { // voxel offsets of the body's current orientation
-  const R = Math.ceil(b.rext / VOX) + 1, ox = [], oy = [], oz = [];
-  _q.copy(b.mesh.quaternion).invert();
-  for (let dz = -R; dz <= R; dz++) for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-    _bv.set(dx * VOX, dy * VOX, dz * VOX).applyQuaternion(_q);
-    if (b.inside(_bv)) { ox.push(dx); oy.push(dy); oz.push(dz); }
+// Generic rigid-body model. A body is described only by its shape (a closed mesh or a collider mesh) and a
+// material (density, friction); everything else follows from physics in SI units:
+// - the shape is voxelized once: volume, mass, centre of mass and inertia tensor come from the samples
+// - weight = own mass + sand lying on top + bodies resting on it
+// - support: walls, floor and other bodies carry fully; packed sand carries SAND.qPacked per contact face and is
+//   crushed beyond that; loose sand carries the Terzaghi bearing pressure ρ·g·(d·Nq + ½·B·Nγ), which grows with
+//   the embedment depth d and footprint width B, so a body sinks into loose sand until the two balance
+// - no contact: free fall; centre of mass outside the supported area: it tips about the support edge with
+//   angular acceleration τ/I (so it rolls when it keeps tipping); slope steeper than the friction angle: it slides
+// - moving bodies shove loose grains aside and crush packed sand only when their weight breaks it (mass conserved)
+// New objects (and later ants) use the same path: addBody({mesh, material, collider?}).
+const VM = VOX * 0.12, VV = VM ** 3, GRAV = 9.81, BDT = 2 / 120; // voxel edge (m), voxel volume (m³), g, body time step (s)
+const SAND = {rho: 1600, qPacked: 4e4, Nq: 23, Ng: 20}; // moist sand: bulk density kg/m³, strength of packed sand Pa, bearing factors (φ ≈ 32°)
+const MATERIALS = {
+  lava: {rho: 1300, mu: 0.65},   // porous lava rock
+  plant: {rho: 500, mu: 0.8},    // air plant (root ball)
+  wood: {rho: 600, mu: 0.5}, glass: {rho: 2500, mu: 0.4}, seed: {rho: 1100, mu: 0.5}, ant: {rho: 1050, mu: 0.9}
+};
+const _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _v = new THREE.Vector3(), _ax = new THREE.Vector3(), _pv = new THREE.Vector3();
+// solid voxelization of a closed triangle mesh (parity of crossings along y) in the mesh's local frame, scale applied
+function voxelize(geo, scale, h) {
+  const P = geo.attributes.position, I = geo.index, nt = (I ? I.count : P.count) / 3;
+  geo.computeBoundingBox(); const mn = geo.boundingBox.min.clone().multiply(scale), mx = geo.boundingBox.max.clone().multiply(scale);
+  const x0 = Math.min(mn.x, mx.x), z0 = Math.min(mn.z, mx.z), nx = Math.ceil(Math.abs(mx.x - mn.x) / h) + 1, nz = Math.ceil(Math.abs(mx.z - mn.z) / h) + 1;
+  const hits = Array.from({length: nx * nz}, () => []), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const vtx = (v, k) => v.fromBufferAttribute(P, I ? I.getX(k) : k).multiply(scale);
+  for (let t = 0; t < nt; t++) {
+    vtx(a, 3 * t); vtx(b, 3 * t + 1); vtx(c, 3 * t + 2);
+    const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z); if (Math.abs(d) < 1e-14) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - x0) / h - 0.5)), i1 = Math.min(nx - 1, Math.ceil((Math.max(a.x, b.x, c.x) - x0) / h));
+    const k0 = Math.max(0, Math.floor((Math.min(a.z, b.z, c.z) - z0) / h - 0.5)), k1 = Math.min(nz - 1, Math.ceil((Math.max(a.z, b.z, c.z) - z0) / h));
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+      const px = x0 + (i + 0.5) * h + 1.3e-7, pz = z0 + (k + 0.5) * h + 0.7e-7; // tiny offset: no ray runs exactly through an edge
+      const l1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / d, l2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / d, l3 = 1 - l1 - l2;
+      if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+      hits[i + k * nx].push(l1 * a.y + l2 * b.y + l3 * c.y);
+    }
   }
-  b.ox = Int16Array.from(ox); b.oy = Int16Array.from(oy); b.oz = Int16Array.from(oz); b.R = R;
-  if (!b.cells || b.cells.length < ox.length) b.cells = new Int32Array(ox.length);
-}
-function wakeBody(b) {
-  const R = b.R + 2, x0 = b.ix - R, x1 = b.ix + R, y0 = b.iy - R, y1 = b.iy + R, z0 = b.iz - R, z1 = b.iz + R;
-  for (let cz = Math.max(0, z0 >> 3); cz <= Math.min(KZ - 1, z1 >> 3); cz++) for (let cy = Math.max(0, y0 >> 3); cy <= Math.min(KY - 1, y1 >> 3); cy++)
-    for (let cx = Math.max(0, x0 >> 3); cx <= Math.min(KX - 1, x1 >> 3); cx++) act[cx + cy * KX + cz * KXY] = 40;
-  supDirty(Math.max(0, x0), Math.max(0, y0), Math.max(0, z0), Math.min(VX - 1, x1), Math.min(VY - 1, y1), Math.min(VZ - 1, z1));
-}
-function unstamp(b) { for (let k = 0; k < b.n; k++) obj[b.cells[k]] = 0; b.n = 0; }
-function stamp(b, push) { // push: 1 = shove loose grains aside, 2 = also crush packed sand
-  let n = 0;
-  for (let k = 0; k < b.ox.length; k++) {
-    const x = b.ix + b.ox[k], y = b.iy + b.oy[k], z = b.iz + b.oz[k]; if (!vin(x, y, z)) continue;
-    const j = x + y * VX + z * SXY; obj[j] = b.id; b.cells[n++] = j;
+  const pts = [];
+  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const H = hits[i + k * nx]; if (H.length < 2) continue; H.sort((p, q) => p - q);
+    for (let m = 0; m + 1 < H.length; m += 2) for (let y = Math.ceil(H[m] / h - 0.5) + 0.5; y * h < H[m + 1]; y++) pts.push(x0 + (i + 0.5) * h, y * h, z0 + (k + 0.5) * h);
   }
-  b.n = n;
-  if (push) for (let k = 0; k < n; k++) { const j = b.cells[k], v = vox[j]; if (v >= 128 || (v && push === 2)) displace(j); }
-  wakeBody(b); movedN++;
-}
-// mode 0: only into free space, 1: may shove loose grains, 2: may also crush packed sand
-function moveBody(b, sx, sy, sz, mode) {
-  for (let k = 0; k < b.ox.length; k++) {
-    const x = b.ix + b.ox[k] + sx, y = b.iy + b.oy[k] + sy, z = b.iz + b.oz[k] + sz;
-    if (!vin(x, y, z)) return false;
-    const j = x + y * VX + z * SXY, o = obj[j];
-    if (o) { if (o !== b.id) return false; continue; }
-    const v = vox[j]; if (!v) continue;
-    if (mode === 0 || (v < 128 && mode < 2)) return false;
-  }
-  unstamp(b); b.ix += sx; b.iy += sy; b.iz += sz; stamp(b, mode); return true;
-}
-function bodyStep(b) {
-  const bx = D0x, by = D0y, ux = -by, uy = bx;
-  let nP = 0, nL = 0, A = 0, umin = 1e9, umax = -1e9, zmin = 1e9, zmax = -1e9;
-  for (let k = 0; k < b.ox.length; k++) {
-    const X = b.ix + b.ox[k] + bx, Y = b.iy + b.oy[k] + by, Z = b.iz + b.oz[k];
-    let s = 0;
-    if (!vin(X, Y, Z)) { if (Y >= VY) continue; s = 2; }
-    else { const j = X + Y * VX + Z * SXY, o = obj[j]; if (o === b.id) continue; if (o) s = 2; else { const v = vox[j]; if (v) s = v < 128 ? 2 : 1; } }
-    A++; if (!s) continue;
-    if (s === 2) nP++; else nL++;
-    const u = b.ox[k] * ux + b.oy[k] * uy, w = b.oz[k];
-    if (u < umin) umin = u; if (u > umax) umax = u; if (w < zmin) zmin = w; if (w > zmax) zmax = w;
-  }
-  if (nP + nL === 0) { // free fall
-    b.v = Math.min(VMAX, b.v + ACC);
-    for (let s = Math.max(1, Math.round(b.v)); s > 0; s--) if (!moveBody(b, bx, by, 0, 0)) { b.v = 0; break; }
-    return;
-  }
-  b.v = 0;
-  if (nP + 0.25 * nL < b.press * A) { // the contact cannot carry the weight: sink in
-    if (++b.sink >= b.slow) { b.sink = 0; moveBody(b, bx, by, 0, 2); }
-    return;
-  }
-  b.sink = 0;
-  // tank tilted beyond the friction angle (~37°): the body slides / rolls downhill along the sand
-  if (Math.abs(gX) > 0.6) {
-    const sx = Math.sign(gX);
-    if (++b.slide >= 2) { b.slide = 0; if (moveBody(b, sx, 0, 0, 1) || moveBody(b, sx, 1, 0, 1) || moveBody(b, sx, 2, 0, 1)) { rollBody(b, sx, 0, 0); return; } } // may ride up over a small rim
-  }
-  // centre of mass outside the supported area: tip over the edge
-  const tu = umin > 0.5 ? -1 : umax < -0.5 ? 1 : 0, tz = zmin > 0.5 ? -1 : zmax < -0.5 ? 1 : 0;
-  if (!tu && !tz) return;
-  const mx = tu * ux, my = tu * uy;
-  if (moveBody(b, mx + bx, my + by, tz, 1) || moveBody(b, mx, my, tz, 1)) rollBody(b, mx, my, tz);
-}
-function rollBody(b, mx, my, mz) { // rotate by the distance travelled (axis = movement × gravity)
-  if (!b.roll) return;
-  _ax.set(-mz * gY, mz * gX, mx * gY - my * gX); if (_ax.lengthSq() < 1e-6) return;
-  b.mesh.quaternion.premultiply(_q.setFromAxisAngle(_ax.normalize(), VOX / b.rad));
-  if (++b.rot >= 3) { b.rot = 0; unstamp(b); bodyCells(b); stamp(b, 1); }
-}
-function bodyTarget(b, out) { return out.set((b.ix + 0.5) * VOX - volSize.x / 2, T + (b.iy + 0.5) * VOX - b.yoff, (b.iz + 0.5) * VOX - volSize.z / 2); }
-function placeBody(b) { // drop the body onto the freshly generated sand
-  b.mesh.quaternion.copy(b.q0); bodyCells(b); b.n = 0; b.v = 0; b.sink = 0; b.rot = 0; b.slide = 0;
-  b.ix = Math.floor((b.x0 + volSize.x / 2) / VOX); b.iz = Math.floor((b.z0 + volSize.z / 2) / VOX); b.iy = VY - 1 - b.R;
-  stamp(b, 0);
-  while (moveBody(b, 0, -1, 0, 0));
-  bodyTarget(b, b.mesh.position);
+  return new Float32Array(pts);
 }
 const bodies = [];
-{
-  const s = rock.scale; // lava rock: same shape function as its mesh, slightly inset
-  bodies.push({id: 1, mesh: rock, yoff: 0, rext: 1.35 * Math.max(s.x, s.y, s.z), rad: s.y, press: 0.12, slow: 3, roll: true,
-    x0: rock.position.x, z0: rock.position.z, q0: rock.quaternion.clone(),
-    inside: v => {
-      const x = v.x / s.x, y = v.y / s.y, z = v.z / s.z, r = Math.hypot(x, y, z);
-      if (r < 0.55) return true; if (r > 1.32) return false;
-      const dx = x / r, dy = y / r, dz = z / r;
-      return r <= 0.96 * (1 + 0.42 * (vn3(dx * 1.7 + 3, dy * 1.7, dz * 1.7) - 0.5) + 0.18 * (vn3(dx * 4.2, dy * 4.2 + 5, dz * 4.2) - 0.5));
-    }});
-  // air plant: light, rests on a small root ball
-  bodies.push({id: 2, mesh: plant, yoff: 0.005, rext: 0.012, rad: 0.008, press: 0.015, slow: 6, roll: false,
-    x0: plant.position.x, z0: plant.position.z, q0: plant.quaternion.clone(),
-    inside: v => (v.x / 0.011) ** 2 + (v.y / 0.007) ** 2 + (v.z / 0.011) ** 2 <= 1});
+function addBody(def) {
+  const mesh = def.mesh, mat = typeof def.material === 'string' ? MATERIALS[def.material] : def.material, h = VOX * 0.8;
+  const pts = voxelize(def.collider || mesh.geometry, mesh.scale, h), n = pts.length / 3;
+  if (!n) throw new Error('addBody: shape has no volume (the collider must be a closed mesh)');
+  const dV = (h * 0.12) ** 3; // sample volume m³
+  let cx = 0, cy = 0, cz = 0; for (let k = 0; k < n; k++) { cx += pts[3 * k]; cy += pts[3 * k + 1]; cz += pts[3 * k + 2]; }
+  cx /= n; cy /= n; cz /= n;
+  let rmax = 0; const In = [0, 0, 0, 0, 0, 0], dm = mat.rho * dV; // inertia about the centre of mass: xx yy zz xy xz yz (kg m²)
+  for (let k = 0; k < n; k++) {
+    const x = (pts[3 * k] -= cx), y = (pts[3 * k + 1] -= cy), z = (pts[3 * k + 2] -= cz);
+    rmax = Math.max(rmax, Math.hypot(x, y, z));
+    const X = x * 0.12, Y = y * 0.12, Z = z * 0.12;
+    In[0] += dm * (Y * Y + Z * Z); In[1] += dm * (X * X + Z * Z); In[2] += dm * (X * X + Y * Y); In[3] -= dm * X * Y; In[4] -= dm * X * Z; In[5] -= dm * Y * Z;
+  }
+  const R = Math.ceil(rmax / VOX) + 2, S = 2 * R + 2, cap = n + 16;
+  const b = {id: bodies.length + 1, mesh, mat, pts, n, mass: n * dV * mat.rho, volume: n * dV, In, com: new THREE.Vector3(cx, cy, cz), rmax, R, S,
+    bm: new Uint8Array(S * S * S), ox: new Int16Array(cap), oy: new Int16Array(cap), oz: new Int16Array(cap), tox: new Int16Array(cap), toy: new Int16Array(cap), toz: new Int16Array(cap),
+    cells: new Int32Array(cap), nc: 0, no: 0, ntmp: 0, base: [0, 0, 0], p: new THREE.Vector3(), q: mesh.quaternion.clone(), q0: mesh.quaternion.clone(),
+    start: mesh.position.clone(), vFall: 0, fallAcc: 0, vSlide: 0, slideAcc: 0, sinkAcc: 0, w: 0, ang: 0, load: 0, loadNext: 0, weight: 0, support: 0};
+  bodies.push(b);
+  return b;
+}
+const toGrid = (w, out) => out.set((w.x + volSize.x / 2) / VOX, (w.y - T) / VOX, (w.z + volSize.z / 2) / VOX);
+// voxel cells of the body in pose (q, p) relative to floor(p), written to the tmp buffers
+function rasterize(b, q, p) {
+  const R = b.R, S = b.S, bm = b.bm; bm.fill(0);
+  const e = _m4.makeRotationFromQuaternion(q).elements, bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+  const fx = p.x - bx, fy = p.y - by, fz = p.z - bz, iv = 1 / VOX, P = b.pts; let n = 0;
+  for (let k = 0; k < b.n; k++) {
+    const x = P[3 * k], y = P[3 * k + 1], z = P[3 * k + 2];
+    const ix = Math.floor((e[0] * x + e[4] * y + e[8] * z) * iv + fx), iy = Math.floor((e[1] * x + e[5] * y + e[9] * z) * iv + fy), iz = Math.floor((e[2] * x + e[6] * y + e[10] * z) * iv + fz);
+    const key = (ix + R) + (iy + R) * S + (iz + R) * S * S; if (bm[key]) continue; bm[key] = 1;
+    b.tox[n] = ix; b.toy[n] = iy; b.toz[n] = iz; n++;
+  }
+  b.ntmp = n; b.tb = [bx, by, bz];
+}
+// mode 0: only into free space, 1: may shove loose grains aside, 2: may also crush packed sand
+function fits(b, ox, oy, oz, n, X, Y, Z, mode) {
+  for (let k = 0; k < n; k++) {
+    const x = X + ox[k], y = Y + oy[k], z = Z + oz[k]; if (!vin(x, y, z)) return false;
+    const j = x + y * VX + z * SXY, o = obj[j];
+    if (o) { if (o !== b.id) return false; continue; }
+    const v = vox[j]; if (v && (mode === 0 || (v < 128 && mode < 2))) return false;
+  }
+  return true;
+}
+function commit(b, useTmp, X, Y, Z, mode) {
+  for (let k = 0; k < b.nc; k++) obj[b.cells[k]] = 0;
+  if (useTmp) { [b.ox, b.tox] = [b.tox, b.ox]; [b.oy, b.toy] = [b.toy, b.oy]; [b.oz, b.toz] = [b.toz, b.oz]; b.no = b.ntmp; }
+  b.base = [X, Y, Z]; let n = 0;
+  for (let k = 0; k < b.no; k++) { const j = X + b.ox[k] + (Y + b.oy[k]) * VX + (Z + b.oz[k]) * SXY; obj[j] = b.id; b.cells[n++] = j; }
+  b.nc = n;
+  if (mode) for (let k = 0; k < n; k++) { const j = b.cells[k], v = vox[j]; if (v >= 128 || (v && mode === 2)) displace(j); }
+  const r = b.R + 2;
+  for (let cz = Math.max(0, (Z - r) >> 3); cz <= Math.min(KZ - 1, (Z + r) >> 3); cz++) for (let cy = Math.max(0, (Y - r) >> 3); cy <= Math.min(KY - 1, (Y + r) >> 3); cy++)
+    for (let cx = Math.max(0, (X - r) >> 3); cx <= Math.min(KX - 1, (X + r) >> 3); cx++) act[cx + cy * KX + cz * KXY] = 40;
+  supDirty(Math.max(0, X - r), Math.max(0, Y - r), Math.max(0, Z - r), Math.min(VX - 1, X + r), Math.min(VY - 1, Y + r), Math.min(VZ - 1, Z + r));
+  movedN++;
+}
+function translate(b, sx, sy, sz, mode) {
+  const X = b.base[0] + sx, Y = b.base[1] + sy, Z = b.base[2] + sz;
+  if (!fits(b, b.ox, b.oy, b.oz, b.no, X, Y, Z, mode)) return false;
+  commit(b, false, X, Y, Z, mode); b.p.x += sx; b.p.y += sy; b.p.z += sz; return true;
+}
+function rotateAbout(b, pivot, axis, ang, mode) { // rigid rotation about an axis through pivot (grid coords)
+  _q.setFromAxisAngle(axis, ang);
+  const q = _q.clone().multiply(b.q), p = _pv.copy(b.p).sub(pivot).applyQuaternion(_q).add(pivot);
+  rasterize(b, q, p);
+  if (!fits(b, b.tox, b.toy, b.toz, b.ntmp, b.tb[0], b.tb[1], b.tb[2], mode)) return false;
+  commit(b, true, b.tb[0], b.tb[1], b.tb[2], mode); b.q.copy(q); b.p.copy(p); return true;
+}
+function axisInertia(b, a, d2) { // moment of inertia about an axis (world direction a) at squared distance d2 (m²) from the centre of mass
+  _v.copy(a).applyQuaternion(_q.copy(b.q).invert()); const I = b.In, x = _v.x, y = _v.y, z = _v.z;
+  return I[0] * x * x + I[1] * y * y + I[2] * z * z + 2 * (I[3] * x * y + I[4] * x * z + I[5] * y * z) + b.mass * d2;
+}
+function bodyStep(b) {
+  const gx = D0x, gy = D0y, ux = -gy, uy = gx, px = b.p.x, py = b.p.y, pz = b.p.z, [X0, Y0, Z0] = b.base;
+  let hard = 0, packed = 0, loose = 0, umin = 1e9, umax = -1e9, wmin = 1e9, wmax = -1e9, bot = 1e9, sideTop = -1e9, fu0 = 1e9, fu1 = -1e9, fw0 = 1e9, fw1 = -1e9, sandAbove = 0;
+  const touching = [];
+  for (let k = 0; k < b.no; k++) {
+    const x = X0 + b.ox[k], y = Y0 + b.oy[k], z = Z0 + b.oz[k], hU = -(x * gx + y * gy);
+    if (hU < bot) bot = hU;
+    // sand on top of the body (adds to its load)
+    { let x2 = x - gx, y2 = y - gy, c = 0;
+      if (vin(x2, y2, z) && obj[x2 + y2 * VX + z * SXY] !== b.id) while (c < 64 && vin(x2, y2, z)) { const j = x2 + y2 * VX + z * SXY; if (!vox[j]) break; c++; x2 -= gx; y2 -= gy; }
+      sandAbove += c; }
+    // sand beside the body (embedment depth)
+    if (hU > sideTop) for (let m = 0; m < 4; m++) {
+      const x2 = x + (m === 0 ? ux : m === 1 ? -ux : 0), y2 = y + (m === 0 ? uy : m === 1 ? -uy : 0), z2 = z + (m === 2 ? 1 : m === 3 ? -1 : 0);
+      if (vin(x2, y2, z2) && vox[x2 + y2 * VX + z2 * SXY]) { sideTop = hU; break; }
+    }
+    // what lies below this cell
+    const Xb = x + gx, Yb = y + gy; let s = 0;
+    if (!vin(Xb, Yb, z)) { if (Yb >= VY) continue; s = 3; }
+    else { const j = Xb + Yb * VX + z * SXY, o = obj[j]; if (o === b.id) continue; if (o) { s = 3; touching.push(o); } else { const v = vox[j]; if (v) s = v < 128 ? 2 : 1; } }
+    const u = (x + 0.5 - px) * ux + (y + 0.5 - py) * uy, w = z + 0.5 - pz;
+    if (u < fu0) fu0 = u; if (u > fu1) fu1 = u; if (w < fw0) fw0 = w; if (w > fw1) fw1 = w;
+    if (!s) continue;
+    if (s === 3) hard++; else if (s === 2) packed++; else loose++;
+    if (u < umin) umin = u; if (u > umax) umax = u; if (w < wmin) wmin = w; if (w > wmax) wmax = w;
+  }
+  const W = (b.mass + sandAbove * SAND.rho * VV) * GRAV + b.load; b.weight = W;
+  const nC = hard + packed + loose;
+  if (nC) for (const o of touching) bodies[o - 1].loadNext += W / nC; // pass the weight on to bodies it rests on
+  if (!nC) { // free fall
+    b.vFall += GRAV * BDT; b.fallAcc += b.vFall * BDT / VM; b.w = 0;
+    for (let s = 0; b.fallAcc >= 1 && s < 16; s++) { b.fallAcc--; if (!translate(b, gx, gy, 0, 0)) { b.vFall = 0; b.fallAcc = 0; break; } }
+    return;
+  }
+  b.vFall = 0; b.fallAcc = 0;
+  // bearing capacity of the contact
+  const d = Math.max(0, sideTop - bot) * VM, B = Math.max(VM, Math.min(fu1 - fu0, fw1 - fw0) * VM);
+  const qL = SAND.rho * GRAV * (d * SAND.Nq + 0.5 * B * SAND.Ng);
+  const F = hard ? Infinity : (packed * SAND.qPacked + loose * qL) * VM * VM; b.support = F;
+  if (F < W) { // the sand gives way: sink in, faster the larger the deficit
+    b.sinkAcc += Math.min(1, (W - F) / W * 2); b.w = 0;
+    if (b.sinkAcc >= 1) { b.sinkAcc = 0; translate(b, gx, gy, 0, 2); }
+    return;
+  }
+  b.sinkAcc = 0;
+  // tipping: centre of mass (u = w = 0) outside the supported area
+  const tu = umin > 0.5 ? umin : umax < -0.5 ? umax : 0, tw = wmin > 0.5 ? wmin : wmax < -0.5 ? wmax : 0;
+  if (tu || tw) {
+    const L = Math.hypot(tu, tw), du = -tu / L, dw = -tw / L; // direction the body falls towards
+    const hc = (-(px * gx + py * gy)) - bot; // height of the centre of mass above the support level (voxels)
+    const pivot = new THREE.Vector3(px + tu * ux, py + tu * uy, pz + tw).addScaledVector(_v.set(gx, gy, 0), hc);
+    _ax.set(du * ux, du * uy, dw).cross(_v.set(gx, gy, 0)).normalize(); // axis = fall direction × gravity
+    const lever = L * VM, I = axisInertia(b, _ax, (L * L + hc * hc) * VM * VM);
+    b.w += (W - b.load) * lever / I * BDT; // angular acceleration τ / I
+    b.ang += b.w * BDT;
+    const step = 0.7 / Math.max(1, b.rmax / VOX); // rotate in steps that move the surface by under a voxel
+    if (b.ang >= step) {
+      const a = Math.min(b.ang, 3 * step); b.ang = 0;
+      if (!rotateAbout(b, pivot, _ax, a, 1) && !translate(b, Math.round(du * ux) + gx, Math.round(du * uy) + gy, Math.round(dw), 1) && !translate(b, Math.round(du * ux), Math.round(du * uy), Math.round(dw), 1)) b.w = 0;
+    }
+    return;
+  }
+  b.w = 0; b.ang = 0;
+  // sliding: the sand surface (grid horizontal) is steeper than the friction angle
+  const gl = Math.hypot(gX, gY), sn = Math.abs(gX) / gl, cs = Math.abs(gY) / gl;
+  if (sn > b.mat.mu * cs) {
+    b.vSlide += GRAV * (sn - b.mat.mu * cs) * BDT; b.slideAcc += b.vSlide * BDT / VM;
+    const sx = Math.sign(gX);
+    for (let s = 0; b.slideAcc >= 1 && s < 8; s++) { b.slideAcc--; if (!(translate(b, sx, 0, 0, 1) || translate(b, sx, 1, 0, 1) || translate(b, sx, 2, 0, 1))) { b.vSlide = 0; b.slideAcc = 0; break; } }
+  } else { b.vSlide = 0; b.slideAcc = 0; }
+}
+function bodiesStep() {
+  for (const b of bodies) bodyStep(b);
+  for (const b of bodies) { b.load = b.loadNext; b.loadNext = 0; }
+}
+function bodyMeshTarget(b, out) { // mesh origin = centre of mass − rotated centre-of-mass offset
+  return out.set(b.p.x * VOX - volSize.x / 2, T + b.p.y * VOX, b.p.z * VOX - volSize.z / 2).sub(_v.copy(b.com).applyQuaternion(b.q));
+}
+function placeBody(b) { // drop the body onto the freshly generated sand
+  for (let k = 0; k < b.nc; k++) obj[b.cells[k]] = 0; b.nc = 0;
+  b.q.copy(b.q0); b.mesh.quaternion.copy(b.q0);
+  toGrid(_v.copy(b.com).applyQuaternion(b.q).add(b.start), b.p);
+  b.p.y = VY - 1.5 - b.R;
+  Object.assign(b, {vFall: 0, fallAcc: 0, vSlide: 0, slideAcc: 0, sinkAcc: 0, w: 0, ang: 0, load: 0, loadNext: 0});
+  rasterize(b, b.q, b.p); commit(b, true, b.tb[0], b.tb[1], b.tb[2], 0);
+  while (translate(b, 0, -1, 0, 0));
+  bodyMeshTarget(b, b.mesh.position);
+}
+addBody({mesh: rock, material: 'lava'});
+addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.022, 16, 10).scale(1, 0.55, 1).translate(0, 0.004, 0)});
+// ---------- ants: point model with the behaviour of a Lasius-like worker (body ≈ 4 mm long, 1.2 mm wide) ----------
+// - walks on any surface it can grip: sand, the rock, the glass panes; falls when it loses grip; slips on loose slopes
+// - persistent heading with random turning, wall following, prefers sand over bare glass
+// - geotaxis: when looking for work underground it is drawn downwards, a loaded ant upwards
+// - excavation by stigmergy: digging is more likely where digging pheromone (D) was left, at tunnel tips and
+//   underground; it bites a pellet out of the wall within its body width ahead/below, so tunnels get ≈ body width
+// - loose debris is picked up first (clearing), walls get pressed firm while walking (tunnels stabilise themselves)
+// - carries the pellet out (trail pheromone T on the way), drops it a few mm from the exit (crater around the
+//   entrance), then returns home by path integration and follows trails back to the dig face
+// - grooming pauses and resting phases; a buried ant digs itself free
+// Time can run faster than real time (Zeitraffer); sand physics stays real-time.
+const ANT = {speed: 16, speedLoaded: 11, underground: 0.8, body: 1.1, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 180, tauT: 400};
+const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
+const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
+let antClock = 0, timeScale = 1, entrance = null;
+// route memory along the tunnels: path length (voxels) from the nest exit, kept as the minimum over all trips.
+// Loaded ants walk down this gradient, like real ants using trail polarity and route memory underground.
+const pherH = new Float32Array(PX * PY * PZ).fill(1e9);
+const pIdx = (x, y, z) => ((x / PSZ) | 0) + ((y / PSZ) | 0) * PX + ((z / PSZ) | 0) * PX * PY;
+const pGet = (a, at, i, tau) => a[i] * Math.exp(-(antClock - at[i]) / tau);
+function pAdd(a, at, i, tau, v) { a[i] = pGet(a, at, i, tau) + v; at[i] = antClock; }
+const N26 = [];
+for (let z = -1; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y || z) { const l = Math.hypot(x, y, z); N26.push([x, y, z, l, x / l, y / l, z / l]); }
+const isSolid = (x, y, z) => { if (y >= VY) return false; if (!vin(x, y, z)) return true; const i = x + y * VX + z * SXY; return vox[i] !== 0 || obj[i] !== 0; };
+const antFree = (x, y, z) => vin(x, y, z) && vox[x + y * VX + z * SXY] === 0 && obj[x + y * VX + z * SXY] === 0;
+function grip(x, y, z) { for (const f of FACES) if (isSolid(x + f[0], y + f[1], z + f[2])) return true; return false; }
+function sandContact(x, y, z) { for (const f of FACES) { const X = x + f[0], Y = y + f[1], Z = z + f[2]; if (vin(X, Y, Z) && (vox[X + Y * VX + Z * SXY] || obj[X + Y * VX + Z * SXY])) return true; } return false; }
+function outside(x, y, z) { for (let Y = y + 1; Y < VY; Y++) if (vox[x + Y * VX + z * SXY]) return false; return true; } // open air above
+const rnd = (a, b) => a + Math.random() * (b - a);
+const ants = [];
+function spawnAnt() {
+  const e = entrance, x = Math.round(e.x + rnd(-3, 3)), z = Math.max(1, Math.min(VZ - 2, Math.round(e.z)));
+  let y = VY - 1; while (y > 0 && antFree(x, y - 1, z)) y--;
+  const a = {x, y, z, h: new THREE.Vector3(1, 0, 0), state: 'explore', wait: 0, carry: 0, target: -1, home: {x, y, z}, exit: null, odo: 0, dropDist: 0, since: 0, pellets: 0, dropsIn: 0, dropsOut: 0, mesh: null};
+  ants.push(a); return a;
+}
+function resetAnts() { const n = Math.max(1, ants.length); ants.length = 0; pherD.fill(0); pherT.fill(0); pherH.fill(1e9); antClock = 0; for (let k = 0; k < n; k++) spawnAnt(); }
+const stepTime = (a, len) => len * VOX * 120 / ((a.carry ? ANT.speedLoaded : ANT.speed) * (outside(a.x, a.y, a.z) ? 1 : ANT.underground));
+function pickDigCell(a, under) {
+  const r = Math.max(1, Math.round(ANT.body / voxMM)), rb = ANT.body / voxMM; let best = -1, bs = -1e9;
+  for (let dz = -r; dz <= r; dz++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const d = Math.hypot(dx, dy, dz); if (!d || d > r + 0.5) continue;
+    const x = a.x + dx, y = a.y + dy, z = a.z + dz; if (!vin(x, y, z)) continue;
+    const i = x + y * VX + z * SXY, v = vox[i]; if (!v || obj[i]) continue;
+    const fw = (dx * a.h.x + dy * a.h.y + dz * a.h.z) / d, dn = (dx * gX + dy * gY) / d;
+    if (fw < -0.2 && dn < 0.3) continue;
+    const s = (rb - d) * 0.8 + fw + dn * (under ? 0.6 : 0.2) + (v >= 128 ? 0.8 : 0) + Math.random() * 0.5;
+    if (s > bs) { bs = s; best = i; }
+  }
+  return best;
+}
+function placeGrain(a) { // put the carried pellet down next to the ant, preferably where it rests
+  let best = -1, bs = -1e9;
+  for (const n of N26) {
+    const x = a.x + n[0], y = a.y + n[1], z = a.z + n[2]; if (!antFree(x, y, z)) continue;
+    const s = (isSolid(x + D0x, y + D0y, z) ? 1 : 0) - (n[4] * a.h.x + n[5] * a.h.y + n[6] * a.h.z) * 0.5 + Math.random() * 0.2;
+    if (s > bs) { bs = s; best = x + y * VX + z * SXY; }
+  }
+  if (best < 0) return false;
+  const x = best % VX, y = ((best / VX) | 0) % VY, z = (best / SXY) | 0;
+  vox[best] = a.carry; vvx[best] = vvy[best] = 0; sup[best] = SCAP; lc[chunkOf(x, y, z)]++; touch(x, y, z);
+  a.carry = 0; return true;
+}
+function antMove(a, under) {
+  const ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD);
+  const tx = a.home.x - a.x, ty = a.home.y - a.y, tz = a.home.z - a.z, tl = Math.hypot(tx, ty, tz) || 1;
+  let best = null, bs = -1e9;
+  for (const n of N26) {
+    const x = a.x + n[0], y = a.y + n[1], z = a.z + n[2];
+    if (!antFree(x, y, z) || !grip(x, y, z)) continue;
+    const dx = n[4], dy = n[5], dz = n[6], dn = dx * gX + dy * gY; // dn > 0: downwards
+    let s = 1.6 * (dx * a.h.x + dy * a.h.y + dz * a.h.z) + (Math.random() - 0.5) * 1.4;
+    if (sandContact(x, y, z)) s += 0.3;
+    const pi = pIdx(x, y, z);
+    s += 0.8 * Math.tanh(pGet(pherT, pherTt, pi, ANT.tauT) * 0.4);
+    if (a.carry) {
+      s -= 0.8 * dn;
+      if (under) {
+        s += 0.5 * (dx * tx + dy * ty + dz * tz) / tl; // path integration: towards the entrance it came in by
+        const hn = pherH[pi], hc = pherH[ci];
+        s += hn < 1e8 ? (hc < 1e8 ? 2.2 * Math.tanh((hc - hn) * 0.6) : 1) : -0.4; // route memory: the known way out
+      }
+      if (a.exit) { const ex = x - a.exit.x, ez = z - a.exit.z, el = Math.hypot(ex, ez) || 1; s += 0.9 * (dx * ex + dz * ez) / el; } // away from the exit
+    } else {
+      if (under) s += 0.35 * dn;
+      else s += 1.3 * (dx * tx + dy * ty + dz * tz) / tl; // path integration: back to the nest entrance
+      s += 1.2 * Math.tanh((pGet(pherD, pherDt, pi, ANT.tauD) - dC) * 0.5);
+    }
+    if (s > bs) { bs = s; best = n; }
+  }
+  if (!best) { a.h.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); return 0.2; }
+  // slipping on loose sand when climbing
+  if (best[4] * gX + best[5] * gY < -0.3 && Math.random() < ANT.slip) {
+    let firm = false;
+    for (const f of FACES) { const X = a.x + f[0], Y = a.y + f[1], Z = a.z + f[2]; if (!vin(X, Y, Z) ? Y < VY : (vox[X + Y * VX + Z * SXY] && vox[X + Y * VX + Z * SXY] < 128) || obj[X + Y * VX + Z * SXY]) { firm = true; break; } }
+    if (!firm && antFree(a.x + D0x, a.y + D0y, a.z)) { a.x += D0x; a.y += D0y; return 0.05; }
+  }
+  a.x += best[0]; a.y += best[1]; a.z += best[2];
+  { const hi = pIdx(a.x, a.y, a.z); // odometer since the nest exit, written into the route memory
+    if (!under) a.odo = 0; else { a.odo = Math.min(a.odo + best[3] / PSZ, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } }
+  a.h.multiplyScalar(0.5).add(_v.set(best[4], best[5], best[6])).normalize();
+  pAdd(pherT, pherTt, pIdx(a.x, a.y, a.z), ANT.tauT, a.carry ? 1 : 0.3); // trail, stronger when loaded
+  // pressing loose wall sand firm while passing underground
+  if (under && Math.random() < ANT.press) {
+    const f = FACES[(Math.random() * 6) | 0], X = a.x + f[0], Y = a.y + f[1], Z = a.z + f[2];
+    if (vin(X, Y, Z)) { const i = X + Y * VX + Z * SXY; if (vox[i] >= 128 && solid6(X, Y, Z) >= 4) { vox[i] -= 127; lc[chunkOf(X, Y, Z)]--; touch(X, Y, Z); } }
+  }
+  return stepTime(a, best[3]);
+}
+function antAct(a) {
+  const i = a.x + a.y * VX + a.z * SXY;
+  if (!vin(a.x, a.y, a.z)) { a.x = Math.max(0, Math.min(VX - 1, a.x)); a.y = Math.max(0, Math.min(VY - 1, a.y)); a.z = Math.max(0, Math.min(VZ - 1, a.z)); return 0.05; }
+  if (vox[i] || obj[i]) { // buried: take the grain if possible, otherwise squeeze into free space
+    if (vox[i] && !a.carry && !obj[i]) { a.carry = vox[i] >= 128 ? vox[i] : vox[i] + 127; if (vox[i] >= 128) lc[chunkOf(a.x, a.y, a.z)]--; vox[i] = 0; touch(a.x, a.y, a.z); supDirty(a.x, a.y, a.z, a.x, a.y, a.z); a.state = 'carry'; a.since = antClock; a.exit = null; return 1; }
+    for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) { a.x += n[0]; a.y += n[1]; a.z += n[2]; return 0.1; }
+    return 0.5;
+  }
+  if (!grip(a.x, a.y, a.z)) { // falling
+    if (antFree(a.x + D0x, a.y + D0y, a.z)) { a.x += D0x; a.y += D0y; } else if (antFree(a.x, a.y - 1, a.z)) a.y--;
+    a.state = a.carry ? 'carry' : 'explore'; return 0.012;
+  }
+  const under = !outside(a.x, a.y, a.z);
+  switch (a.state) {
+    case 'dig': {
+      const t = a.target;
+      if (t >= 0 && vox[t] && !obj[t] && !a.carry) {
+        const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0;
+        a.carry = vox[t] >= 128 ? vox[t] : vox[t] + 127; if (vox[t] >= 128) lc[chunkOf(x, y, z)]--;
+        vox[t] = 0; vvx[t] = vvy[t] = 0; touch(x, y, z); supDirty(x, y, z, x, y, z);
+        pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4);
+        a.pellets++; a.since = antClock; a.exit = null;
+      }
+      a.state = a.carry ? 'carry' : 'explore'; a.h.negate(); return 0.1;
+    }
+    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, under); if (under) a.dropsIn++; else a.dropsOut++; a.state = 'explore'; a.h.negate(); return 0.2;
+    case 'rest': case 'groom': a.state = a.carry ? 'carry' : 'explore'; return 0.05;
+    case 'carry': {
+      if (!under) {
+        if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {x: a.x, y: a.y, z: a.z}; a.dropDist = rnd(3, 12) / voxMM; }
+        if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist) { a.state = 'drop'; return ANT.drop; }
+      } else if (antClock - a.since > 300) { a.state = 'drop'; return ANT.drop; } // lost underground: drop it in a chamber
+      return antMove(a, under);
+    }
+    default: { // explore / look for work
+      if (Math.random() < ANT.pGroom * 0.05) { a.state = 'groom'; return rnd(...ANT.groom); }
+      if (Math.random() < ANT.pRest * 0.05) { a.state = 'rest'; return rnd(...ANT.rest); }
+      let free = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) free++;
+      const D = pGet(pherD, pherDt, pIdx(a.x, a.y, a.z), ANT.tauD);
+      const rate = (under ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15) + (under && free < 11 ? ANT.digTip : 0);
+      if (Math.random() < rate * 0.05) { const t = pickDigCell(a, under); if (t >= 0) { a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
+      return antMove(a, under);
+    }
+  }
+}
+function antsUpdate(dt) {
+  const budget = dt * timeScale;
+  for (const a of ants) {
+    let t = budget, it = 0;
+    while (t > a.wait && it++ < 600) { t -= a.wait; a.wait = antAct(a); }
+    a.wait -= t;
+  }
+  antClock += budget;
+}
+const antGeo = new THREE.SphereGeometry(0.0055, 12, 8), antMat = new THREE.MeshStandardMaterial({color: 0x1a0d08, roughness: 0.45});
+const grainMesh = new THREE.Mesh(new THREE.SphereGeometry(0.0032, 8, 6), new THREE.MeshStandardMaterial({color: 0xc08a62, roughness: 0.9}));
+const antLabel = {explore: 'sucht', dig: 'gräbt', carry: 'trägt', drop: 'legt ab', rest: 'ruht', groom: 'putzt sich'};
+function antsDraw() {
+  for (const a of ants) {
+    if (!a.mesh) { a.mesh = new THREE.Mesh(antGeo, antMat); a.mesh.castShadow = true; a.grain = grainMesh.clone(); a.mesh.add(a.grain); a.grain.position.set(0, 0.006, 0); terr.add(a.mesh); a.mesh.position.copy(_v.set((a.x + 0.5) * VOX - volSize.x / 2, T + (a.y + 0.5) * VOX, (a.z + 0.5) * VOX - volSize.z / 2)); }
+    a.mesh.position.lerp(_v.set((a.x + 0.5) * VOX - volSize.x / 2, T + (a.y + 0.5) * VOX, (a.z + 0.5) * VOX - volSize.z / 2), 0.5);
+    a.grain.visible = !!a.carry;
+  }
+  for (const m of terr.children.filter(c => c.geometry === antGeo && !ants.some(a => a.mesh === c))) terr.remove(m);
 }
 // let the freshly built terrarium come to rest before it is shown: nothing moves at the start
 function presettle() {
@@ -1213,6 +1503,8 @@ $('#shake').addEventListener('click', () => {
   }
   act.fill(40); dirtyAll(); supFull = 2;
 });
+$('#speed').addEventListener('change', e => { timeScale = +e.target.value; });
+timeScale = +$('#speed').value;
 $('#reset').addEventListener('click', () => { generate((Math.random() * 1e9) | 0); acc = 0; if (simGPU) loadGPU(); });
 
 // ---------- resize & loop ----------
@@ -1246,6 +1538,10 @@ const simSel = $('#simsel'), stepsIn = $('#stepsin'), stepsOut = $('#stepsout');
 simSel.value = simGPU ? 'gpu' : 'cpu';
 stepsIn.value = gpuSteps; stepsOut.textContent = gpuSteps;
 if (!simGPU) stepsIn.style.display = $('#stepslab').style.display = 'none';
+const cohIn = $('#cohin'), cohOut = $('#cohout');
+const cohText = () => cohesion + ' % · trägt ' + cohesionSpan(cohesion).toFixed(0).replace('.', ',') + ' mm frei';
+cohIn.value = cohesion; cohOut.textContent = cohText();
+cohIn.addEventListener('input', () => { applyCohesion(+cohIn.value); cohOut.textContent = cohText(); supFull = 20; try { localStorage.setItem('ameisenfarm-cohesion', cohesion); } catch (e) {} });
 stepsIn.addEventListener('input', () => { gpuSteps = +stepsIn.value; stepsOut.textContent = gpuSteps; try { localStorage.setItem('ameisenfarm-gpu-steps', gpuSteps); } catch (e) {} });
 function applyDev() {
   const mm = +voxSel.value, mode = simSel.value;
@@ -1286,6 +1582,7 @@ function frame(now) {
     if (rockT !== null) { rock.position.y += (rockT - rock.position.y) * 0.3; plant.position.y += (plantT - plant.position.y) * 0.3; }
   } else {
   if (painting && tool === 'pour') brush(pickVoxel());
+  if (started) antsUpdate(dt);
   acc += dt; let n = 0;
   // fixed 120 Hz physics inside a per-frame time budget: under heavy load the sand runs in slow motion instead of dropping frames
   const ts = performance.now(), budget = isMobile ? 7 : 9, want = Math.floor(acc * 120);
@@ -1300,7 +1597,7 @@ function frame(now) {
   volU.uLightObj.value.copy(_l.copy(sun.position).sub(sun.target.position).transformDirection(_inv));
   volU.uNM.value.getNormalMatrix(_mv.multiplyMatrices(camera.matrixWorldInverse, vol.matrixWorld));
   volU.uMVP.value.multiplyMatrices(camera.projectionMatrix, _mv);
-  if (!simGPU) { for (const b of bodies) b.mesh.position.lerp(bodyTarget(b, _bt), 0.35); uploadVol(); }
+  if (!simGPU) { for (const b of bodies) { b.mesh.position.lerp(bodyMeshTarget(b, _bt), 0.35); b.mesh.quaternion.slerp(b.q, 0.35); } antsDraw(); uploadVol(); }
   renderer.render(scene, camera);
   volReady = true;
   if (!started) { started = true; loadEl.classList.add('done'); }
@@ -1308,7 +1605,7 @@ function frame(now) {
   if (fT >= 1) {
     const fps = fN / fT; if (!simGPU) looseCount = countLoose();
     if (!devPanel.hidden) devStats(fps); else { simMs = 0; simN = 0; simDone = 0; simWant = 0; }
-    statsEl.textContent = Math.round(fps) + ' fps · ' + (simGPU ? 'GPU-Sand' : looseCount.toLocaleString('de-DE') + ' lose Körner');
+    statsEl.textContent = Math.round(fps) + ' fps · ' + (simGPU ? 'GPU-Sand' : looseCount.toLocaleString('de-DE') + ' lose Körner') + (ants.length ? ' · Ameise ' + antLabel[ants[0].state] + ', ' + ants[0].pellets + ' Körner gegraben' : '');
     if (age > 4 && fps < 40 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
     fT = 0; fN = 0;
   }
@@ -1316,7 +1613,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {simGPU, renderer, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {simGPU, renderer, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, pherH, spawnAnt, ANT, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyCohesion, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
