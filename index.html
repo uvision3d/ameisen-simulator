@@ -39,6 +39,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
 #devpanel[hidden]{display:none}
 #devpanel h2{font-size:16px;margin:0 0 10px}
 #devpanel label{display:block;font-weight:600;margin-bottom:6px}
+#devpanel .pherlegend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;margin:6px 0 0}#devpanel .pherlegend span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:4px}
 #devpanel select{width:100%;min-height:44px;font:inherit;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--bg1);color:var(--ink);padding:0 10px}
 #devpanel dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:12px 0 0;font-variant-numeric:tabular-nums}
 #devpanel dt{color:var(--soft)}#devpanel dd{margin:0;text-align:right}
@@ -68,6 +69,9 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <input type="range" id="stepsin" min="1" max="64" step="1" style="width:100%">
     <label for="cohin" style="margin-top:12px">Zusammenhalt des Sandes: <output id="cohout"></output></label>
     <input type="range" id="cohin" min="0" max="100" step="1" style="width:100%">
+    <label for="phersel" style="margin-top:12px">Pheromone anzeigen</label>
+    <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option></select>
+    <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span></p>
     <dl id="devinfo"></dl>
     <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
   </section>
@@ -1098,14 +1102,14 @@ function queenField() { // breadth-first search through open cells from the deep
     const i = q[h++], x = i % VX, y = ((i / VX) | 0) % VY, z = (i / SXY) | 0;
     let free = 0; for (const n of N26) if (antFree(x + n[0], y + n[1], z + n[2])) free++;
     if (free >= 20 && !outside(x, y, z) && VYS - y > bd) { bd = VYS - y; best = i; }
-    for (const f of FACES) { const X = x + f[0], Y = y + f[1], Z = z + f[2]; if (!antFree(X, Y, Z)) continue; const j = X + Y * VX + Z * SXY; if (!seen[j]) { seen[j] = 1; q[t++] = j; } }
+    for (const f of FACES) { const X = x + f[0], Y = y + f[1], Z = z + f[2]; if (Y > VYS + 3 || !antFree(X, Y, Z)) continue; const j = X + Y * VX + Z * SXY; if (!seen[j]) { seen[j] = 1; q[t++] = j; } }
   }
   if (best < 0 || bd * voxMM < 8) return null;
   seen.fill(0); h = t = 0; seen[best] = 1; q[t++] = best; const dist = new Float32Array(N); // distances back from the chamber
   while (h < t) {
     const i = q[h++], x = i % VX, y = ((i / VX) | 0) % VY, z = (i / SXY) | 0, pi = pIdx(x, y, z);
     if (dist[i] < pherQ[pi]) pherQ[pi] = dist[i];
-    for (const f of FACES) { const X = x + f[0], Y = y + f[1], Z = z + f[2]; if (!antFree(X, Y, Z)) continue; const j = X + Y * VX + Z * SXY; if (!seen[j]) { seen[j] = 1; dist[j] = dist[i] + voxMM / PSZ; q[t++] = j; } }
+    for (const f of FACES) { const X = x + f[0], Y = y + f[1], Z = z + f[2]; if (Y > VYS + 3 || !antFree(X, Y, Z)) continue; const j = X + Y * VX + Z * SXY; if (!seen[j]) { seen[j] = 1; dist[j] = dist[i] + voxMM / PSZ; q[t++] = j; } }
   }
   return {x: best % VX, y: ((best / VX) | 0) % VY, z: (best / SXY) | 0};
 }
@@ -1905,6 +1909,44 @@ $('#xray').addEventListener('click', () => {
   for (const m of colonyMats) { m.depthTest = !xray; m.transparent = xray || m === sugarMat; m.needsUpdate = true; } // ants, brood, food drawn over the sand
   for (const o of [...ants, ...brood, ...food]) if (o.mesh) { o.mesh.renderOrder = xray ? 5 : 0; if (o.bit) o.bit.renderOrder = xray ? 6 : 0; }
 });
+// developer view: pheromone fields as glowing dots (one per ~1-mm cell), drawn through the sand, refreshed a few times a second
+const PH_MAX = 60000, phPos = new Float32Array(PH_MAX * 3), phCol = new Float32Array(PH_MAX * 4);
+const phGeo = new THREE.BufferGeometry();
+phGeo.setAttribute('position', new THREE.BufferAttribute(phPos, 3).setUsage(THREE.DynamicDrawUsage));
+phGeo.setAttribute('color', new THREE.BufferAttribute(phCol, 4).setUsage(THREE.DynamicDrawUsage));
+const phMat = new THREE.ShaderMaterial({uniforms: {uSize: {value: 1}}, transparent: true, depthTest: false, depthWrite: false, blending: THREE.NormalBlending,
+  vertexShader: 'attribute vec4 color; varying vec4 vC; uniform float uSize; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv; gl_PointSize = max(2.0, uSize/-mv.z); }',
+  fragmentShader: 'varying vec4 vC; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d)*4.0; if(r > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a*(1.0 - r*r)*0.85); }'});
+const phPts = new THREE.Points(phGeo, phMat); phPts.frustumCulled = false; phPts.renderOrder = 4; phPts.visible = false; terr.add(phPts);
+const PH = {D: [1, 0.54, 0.12], T: [0.29, 0.66, 1], F: [0.24, 0.88, 0.48], A: [1, 0.18, 0.29], H: [0.21, 0.88, 0.88], B: [0.75, 0.44, 1]};
+let pherView = 'off', phNext = 0;
+try { pherView = localStorage.getItem('ameisenfarm-pheromones') || 'off'; } catch (e) {}
+$('#phersel').value = pherView;
+const setPherView = v => { pherView = v; phPts.visible = v !== 'off'; $('#pherlegend').hidden = v === 'off'; phNext = 0; try { localStorage.setItem('ameisenfarm-pheromones', v); } catch (e) {} };
+$('#phersel').addEventListener('change', e => setPherView(e.target.value)); setPherView(pherView);
+function pherViewUpdate(now) {
+  if (pherView === 'off' || now < phNext) return; phNext = now + 250;
+  const on = k => pherView === k || (pherView === 'all' && k !== 'H' && k !== 'B') || (pherView === 'R' && (k === 'H' || k === 'B'));
+  const cs = PSZ * VOX, x0 = -volSize.x / 2 + cs / 2, y0 = T + cs / 2, z0 = -volSize.z / 2 + cs / 2, sat = v => v / (v + 1);
+  const t = antClock, N = PX * PY * PZ; let n = 0;
+  for (let i = 0; i < N && n < PH_MAX; i++) {
+    let r = 0, g = 0, b = 0, a = 0;
+    const add = (c, w) => { if (w < 0.03) return; r += c[0] * w; g += c[1] * w; b += c[2] * w; a = Math.max(a, w); };
+    if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.5));
+    if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
+    if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / ANT.tauF) * 0.9);
+    if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, 60) * 1.5));
+    if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
+    if (on('B') && pherB[i] < 1e8) add(PH.B, 0.15 + 0.5 * Math.exp(-pherB[i] / 60));
+    if (!a) continue;
+    const s = 1 / Math.max(r, g, b, 1e-6); // colour normalised, strength in alpha
+    const x = i % PX, y = ((i / PX) | 0) % PY, z = (i / (PX * PY)) | 0;
+    phPos[n * 3] = x0 + x * cs; phPos[n * 3 + 1] = y0 + y * cs; phPos[n * 3 + 2] = z0 + z * cs;
+    phCol[n * 4] = r * s; phCol[n * 4 + 1] = g * s; phCol[n * 4 + 2] = b * s; phCol[n * 4 + 3] = a; n++;
+  }
+  phGeo.setDrawRange(0, n); phGeo.attributes.position.needsUpdate = phGeo.attributes.color.needsUpdate = true;
+  phMat.uniforms.uSize.value = cs * 2.2 * renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+}
 $('#speed').addEventListener('change', e => { timeScale = +e.target.value; clockShown = -1; });
 timeScale = +$('#speed').value;
 $('#reset').addEventListener('click', () => { generate((Math.random() * 1e9) | 0); acc = 0; if (simGPU) loadGPU(); });
@@ -1992,7 +2034,7 @@ function frame(now) {
   if (n) { simMs += (performance.now() - ts) / n; simN++; simDone += n; simWant += Math.max(n, want); }
   if (acc >= 1 / 120) acc = 0;
   }
-  followUpdate(); clockUpdate();
+  followUpdate(); clockUpdate(); pherViewUpdate(performance.now());
   controls.update();
   scene.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   _inv.copy(vol.matrixWorld).invert();
