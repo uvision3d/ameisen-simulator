@@ -41,6 +41,8 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Uhr oben links
     - „Ameise“ verfolgt reihum alle lebenden Tiere inkl. Königin, Zustand im Hinweis
     - Statistik mit Kolonie-Zusammenfassung
+- Darstellung maßstabsgetreu (Lasius niger): Arbeiterin 4 × 1,1 mm, Königin 8,5 mm, Ei 0,5 mm, Larve bis 3 mm, Kokon 4,5 mm; Körper in Laufrichtung ausgerichtet, Last zwischen den Mandibeln. Sichtbares Sandkorn ≈ 0,4 mm.
+- Kamera: links drehen, mittlere/rechte Maustaste verschieben (auf den Terrarienbereich begrenzt, auch bei aktivem Werkzeug), Mausrad/zwei Finger zoomen.
 - Durchsicht (Button): Sand halbtransparent. Ein zweiter Shader-Marsch hinter der Oberfläche (`uXray`, auf die Boxtiefe begrenzt) färbt von Sand umschlossene Hohlräume dunkel, damit Tunnel und Kammern sichtbar werden. Ameisen, Brut und Futter werden darüber gezeichnet.
 
 ## Nächster Schritt
