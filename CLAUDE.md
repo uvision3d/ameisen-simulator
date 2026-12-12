@@ -18,10 +18,35 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 - Entwicklermenü (oben rechts): Voxelgröße 1,4–0,35 mm, Live-Statistik. Auswahl in `localStorage` und im Hash (`#vox45-cpu`).
 - Debug-/Erweiterungs-Hook: `window.terrarium` (Gitter, `sup`, `obj`, Körper, Solver, Schwerkraft).
 
-- Ameisen (Punktmodell, `ants`, Parameter `ANT`): laufen auf allem, woran sie sich festhalten können (Sand, Stein, Scheibe), fallen ohne Halt, rutschen an losen Hängen. Verhalten: Erkunden mit Richtungsbeständigkeit, Geotaxis, Graben nach Stigmergie (Grabpheromon D, Tunnelspitzen), Körnchen in Körperbreite abbeißen (Tunnel ≈ 2 mm), losen Schutt zuerst wegräumen, Wände beim Laufen festdrücken, Korn nach draußen tragen und einige mm vom Ausgang ablegen (Kraterhaufen), Rückweg per Wegintegration und Routengedächtnis (`pherH`: Weglänge zum Ausgang), Spurpheromon T, Putz- und Ruhepausen, verschüttete Ameise gräbt sich frei. Pheromone auf ~1-mm-Raster mit zeitlichem Zerfall. Geschwindigkeiten real (Laufen 10 mm/s, beladen 7 mm/s, unter der Erde ×0,75, Abbeißen 2,5–5 s); Standard Echtzeit, Zeitraffer (5–100×) in der Leiste gilt nur für die Ameisen. Uhr oben links: simulierte Uhrzeit (startet bei der echten Ortszeit beim Befüllen) und vergangene Zeit, beide laufen mit dem Zeitraffer. Button „Ameise“: Kamera verfolgt die Ameise (erneut klicken = nächste Ameise, nach der letzten aus), oranger Ring zeigt sie auch im Sand.
+- Ameisenkolonie (Punktmodell, Lasius niger bei ~24 °C; `ants`, `brood`, `food`, `COL`, Parameter `ANT`/`BIO`):
+  - Start auf der Oberfläche neben dem Eingang: Königin, 8 Arbeiterinnen, Brutpaket, Honigtropfen, totes Insekt. `queenField` sucht per Breitensuche die tiefste geräumige erreichbare Kammer (= Nistplatz der Kundschafterinnen). Arbeiterinnen tragen die Brut sofort ein, die Königin folgt.
+  - Jede Ameise läuft auf eigener Uhr (`a.t`). Die Kolonieuhr folgt der langsamsten. Die Arbeit pro Frame ist zeitbegrenzt (5 ms Desktop / 3 ms Handy). `effScale` zeigt die erreichte Raffung.
+  - Bewegung nur durch freie Zellen (`passable`, kein Diagonal-Durchschlüpfen). Abgebissen werden nur freiliegende Körner (`pickDigCell`).
+  - Felder auf ~1-mm-Raster:
+    - Grabpheromon D (τ 30 min), Spur T (τ ≈ 58 min)
+    - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
+    - Alarm A
+  - Aufgaben über altersabhängige Antwortschwellen (`chooseTask`, Reize in `colonyStimuli`): Brutpflege (jung), Bauen (mittel), Futtersuche (alt), Innendienst, Bestattung.
+  - Verhalten:
+    - Graben mit Abtransport und Krater
+    - Brut eintragen/sammeln, Larven mit Protein füttern, Königin füttern, Schlüpfhilfe
+    - Futter: Honig trinken (Kropf), Beute zerlegen und als Vorrat an die Brut bringen, Rekrutierungsspur
+    - Trophallaxis, Antennenkontakt
+    - Tote nach 1 h zum festen Abfallplatz
+    - Alarm beim Verschütten
+    - leichter Tag-/Nachtrhythmus
+  - Physiologie (`colonyTick`): Reserve in Tagen, Verdauung aus dem Kropf, Tod durch Hunger/Alter. Ei 14 / Larve 21 / Puppe 16 Tage, Larven brauchen 0,5 mg Protein. Eiablage ca. 8/Tag bei gut genährter Königin.
+  - UI:
+    - Zeitraffer 1–10000× (nur Ameisen)
+    - Uhr oben links
+    - „Ameise“ verfolgt reihum alle lebenden Tiere inkl. Königin, Zustand im Hinweis
+    - Statistik mit Kolonie-Zusammenfassung
+- Durchsicht (Button): Sand halbtransparent. Ein zweiter Shader-Marsch hinter der Oberfläche (`uXray`, auf die Boxtiefe begrenzt) färbt von Sand umschlossene Hohlräume dunkel, damit Tunnel und Kammern sichtbar werden. Ameisen, Brut und Futter werden darüber gezeichnet.
 
 ## Nächster Schritt
-Ameise als Modell mit Körper (Dreifußgang-Animation), Futter, Königin/Brut, Trophallaxis, mehrere Arbeiterinnen mit Aufgabenteilung. Ameisen lesen und ändern das CPU-Gitter direkt und melden Grabstellen per `supDirty`, damit Untergrabenes einstürzt.
+Ameise als Modell mit Körper (Dreifußgang-Animation). Offene Punkte der Experten:
+- Biologie: Brut nach Stadium sortieren, Umlagern nach Feuchte, Rekrutierung im Nest, Gefolge der Königin, Eiablage an Protein koppeln.
+- Performance: InstancedMesh für Kolonie-Objekte, Zwischenspeicher in `antMove`, Raster statt O(n)-Suchen, `supSolveDirty` ins Zeitbudget, `queenField` speicherschonender.
 
 ## Hinweise
 - Jede Änderung am Ameisenverhalten vom Projekt-Agenten `ameisen-experte` (`.claude/agents/ameisen-experte.md`) biologisch gegenprüfen lassen, bevor sie veröffentlicht wird.

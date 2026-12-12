@@ -315,7 +315,9 @@ float sRough = mix(0.8, 0.95, loose);
 if(uXray > 0.5){
   // see-through: keep marching behind the front surface; cavities enclosed by sand (tunnels, chambers) show as dark channels
   float cav = 0.0, run = 0.0; ivec3 q = c; vec3 m = tMax;
+  int lim = int(min(${MARCH}.0, uDims.z/max(abs(rd.z), 0.08) + 4.0));
   for(int i = 0; i < ${MARCH}; i++){
+    if(i > lim) break;
     if(m.x < m.y && m.x < m.z){ q.x += int(st.x); m.x += inv.x; } else if(m.y < m.z){ q.y += int(st.y); m.y += inv.y; } else { q.z += int(st.z); m.z += inv.z; }
     if(!inV(q)) break;
     if(fetchV(q) > 0.5/255.0){ cav += run; run = 0.0; } else { run += 1.0; if(run > ${Math.ceil(40 * RS)}.0) break; }
@@ -989,7 +991,7 @@ addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.02
 // - grooming pauses and resting phases; a buried ant digs itself free
 // Time can run faster than real time (Zeitraffer); sand physics stays real-time.
 const ANT = {speed: 10, speedLoaded: 7, underground: 0.75, body: 1.1, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
-  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 180, tauT: 400, tauF: 1800};
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1800, tauT: 3500, tauF: 1800}; // pheromone lifetimes after Khuong et al. 2016 (building, ~30 min) and Beckers et al. 1993 (trail, half-life ~47 min)
 const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
 const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
 let antClock = 0, timeScale = 1, entrance = null, clockStart = Date.now();
@@ -1018,8 +1020,8 @@ function outside(x, y, z) { for (let Y = y + 1; Y < VY; Y++) if (vox[x + Y * VX 
 const rnd = (a, b) => a + Math.random() * (b - a);
 // ---------- the colony: queen, workers, brood, food (Lasius niger at ~24 °C, approximate literature values) ----------
 const DAY = 86400, HOUR = 3600;
-const BIO = {egg: 14, larva: 21, pupa: 16, larvaProtein: 0.5, larvaStarve: 12, eggsPerDay: 4, resMax: 14, queenResMax: 60, mgDays: 30,
-  crop: 0.3, digest: 0.3, life: [300, 700], queenRate: 3, necro: HOUR, sense: 3, piece: 0.2, feedLarva: 0.05};
+const BIO = {egg: 14, larva: 21, pupa: 16, larvaProtein: 0.5, larvaStarve: 12, eggsPerDay: 8, resMax: 14, queenResMax: 60, mgDays: 30,
+  crop: 0.3, digest: 0.3, life: [300, 700], queenRate: 1.3, necro: HOUR, sense: 3, piece: 0.2, feedLarva: 0.05};
 const COL = {settled: false, brood: null, queen: null, born: 0, died: 0, eggsLaid: 0, stim: {nurse: 0, forage: 0, dig: 0.3}, nextStim: 0};
 let simNow = 0; // time of the ant that is acting (each ant runs on its own clock, the colony clock follows the slowest)
 const pherB = new Float32Array(PX * PY * PZ).fill(1e9);                                // route memory: distance to the brood pile
@@ -1031,7 +1033,9 @@ const ants = [], brood = [], food = [];
 const living = () => ants.filter(a => !a.dead);
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
 const mmDist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * voxMM;
-const daylight = t => { const h = (new Date(clockStart + t * 1000).getHours() + new Date(clockStart + t * 1000).getMinutes() / 60); return Math.max(0, Math.min(1, Math.sin((h - 6) / 12 * Math.PI) * 1.6 + 0.2)); };
+let dlT = -1e9, dlV = 1;
+const daylight = t => { if (Math.abs(t - dlT) < 60) return dlV; dlT = t; return dlV = daylight0(t); };
+const daylight0 = t => { const h = (new Date(clockStart + t * 1000).getHours() + new Date(clockStart + t * 1000).getMinutes() / 60); return Math.max(0, Math.min(1, Math.sin((h - 6) / 12 * Math.PI) * 1.6 + 0.2)); };
 function surfaceCells(cx, cz, r) { // free cells lying on the sand surface around (cx, cz)
   const out = [];
   for (let z = Math.max(1, cz - r); z <= Math.min(VZ - 2, cz + r); z++) for (let x = Math.max(1, cx - r); x <= Math.min(VX - 2, cx + r); x++) {
@@ -1059,12 +1063,12 @@ function resetAnts() {
   for (const l of [ants, brood, food]) for (const o of l) if (o.mesh) { terr.remove(o.mesh); }
   ants.length = brood.length = food.length = 0;
   for (const f of [pherD, pherT, pherA]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
-  Object.assign(COL, {settled: false, brood: null, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = queenField();
+  Object.assign(COL, {settled: false, brood: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = queenField(); if (COL.goal) { COL.brood = {...COL.goal}; pherB.set(pherQ); } COL.midden = null;
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(6 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
   COL.queen = newAnt(at(), {queen: true, res: 40, life: 1e9, age: 400, path: []});
   const ages = [8, 14, 20, 30, 45, 60, 90, 150];
-  for (const age of ages) newAnt(at(), {age});
+  for (const age of ages) newAnt(at(), {age, task: age < 100 ? 'nurse' : 'dig', taskSince: simNow - 3000}); // most of them help with the move
   const pile = at();
   for (const [kind, n] of [['egg', 6], ['larva', 4], ['pupa', 3]]) for (let k = 0; k < n; k++) {
     const p = pickNear(pile, 2);
@@ -1166,7 +1170,7 @@ function antMove(a, o) {
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
   pAdd(pherT, pherTt, hi, ANT.tauT, a.carry || a.load ? 1 : 0.3);
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
-  if (COL.settled) { // route to the brood pile
+  if (COL.brood) { // route to the brood pile
     if (mmDist(a, COL.brood) < 4) a.odoB = 0; else a.odoB = Math.min(a.odoB + st, pherB[hi]);
     if (a.odoB < pherB[hi]) pherB[hi] = a.odoB;
   }
@@ -1183,7 +1187,7 @@ function antMove(a, o) {
 function chooseTask(a) {
   const s = COL.stim, day = daylight(simNow), age = a.age + (simNow - a.born) / DAY;
   const th = {nurse: age < 25 ? 0.15 : 0.6, dig: age > 12 && age < 90 ? 0.25 : 0.55, forage: age > 40 ? 0.15 : 0.75};
-  const w = {nurse: s.nurse, dig: s.dig, forage: s.forage * (0.25 + 0.75 * day)}, p = {idle: 0.35 + 0.5 * (1 - day)};
+  const w = {nurse: s.nurse, dig: s.dig, forage: s.forage * (0.75 + 0.25 * day)}, p = {idle: 0.35 + 0.15 * (1 - day)};
   for (const k in w) p[k] = w[k] * w[k] / (w[k] * w[k] + th[k] * th[k]);
   let sum = 0; for (const k in p) sum += p[k]; let r = Math.random() * sum;
   for (const k in p) { r -= p[k]; if (r <= 0) { a.task = k; break; } }
@@ -1191,7 +1195,7 @@ function chooseTask(a) {
 }
 function colonyStimuli() {
   const L = living(), w = L.filter(a => !a.queen), larvae = brood.filter(b => b.kind === 'larva');
-  const hungryL = larvae.filter(b => simNow - b.lastFed > DAY).length, misplaced = COL.settled ? brood.filter(b => mmDist(b, COL.brood) > 5).length : brood.length;
+  const hungryL = larvae.filter(b => simNow - b.lastFed > DAY).length, misplaced = COL.brood ? brood.filter(b => mmDist(b, COL.brood) > 5).length : brood.length;
   const avgRes = w.reduce((s, a) => s + a.res, 0) / Math.max(1, w.length), store = food.filter(f => f.type === 'protein' && f.inside).reduce((s, f) => s + f.mg, 0);
   const nurses = w.filter(a => a.task === 'nurse').length;
   COL.stim.nurse = Math.min(1, (hungryL + misplaced * 2 + 1) / (1 + nurses * 3) * (brood.length || COL.queen && !COL.queen.dead ? 1 : 0.2));
@@ -1218,7 +1222,7 @@ function meet(a) { // antennation, trophallaxis, finding the dead
     }
     const dur = rnd(0.5, 1.5); a.state = b.state = 'antenna'; b.wait = Math.max(b.wait, dur); return dur;
   }
-  return 0;
+  a.nextMeet = simNow + 2; return 0;
 }
 function actQueen(a) {
   if (!COL.settled) {
@@ -1226,10 +1230,11 @@ function actQueen(a) {
     let free = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) free++;
     const goal = COL.goal, there = goal ? mmDist(a, goal) < 3 : under && depth > 18 && free >= 16;
     if (there && isSolid(a.x + D0x, a.y + D0y, a.z) || under && depth > 10 && simNow - a.born > 8 * HOUR) { // the deep chamber (or, after long searching, wherever she is)
-      COL.settled = true; COL.brood = {x: a.x, y: a.y, z: a.z};
+      COL.settled = true; if (!COL.goal) { COL.brood = {x: a.x, y: a.y, z: a.z}; }
       let d = 0; for (let k = a.path.length - 1; k >= 0; k--) { d += 1; if (d < pherB[a.path[k]]) pherB[a.path[k]] = d; } // her way in becomes the route to the brood
       a.path = null; a.state = 'rest'; return rnd(60, 300);
     }
+    if (COL.goal && !brood.some(b => mmDist(b, COL.goal) < 6) && simNow - a.born < 1800) { a.state = 'rest'; return rnd(30, 120); } // waits with the rest of the brood until the first is carried in
     if (COL.goal && pherQ[pIdx(a.x, a.y, a.z)] < 1e8) return antMove(a, {field: i => pherQ[i], noise: 1.6, to: COL.goal, toW: 0.3});
     return antMove(a, under ? {down: 0.7, noise: 1.8} : {to: entrance, toW: 2});
   }
@@ -1258,7 +1263,7 @@ function actWorker(a) {
       if (L && brood.includes(L)) { if (st) { const mg = Math.min(BIO.feedLarva, st.mg); st.mg -= mg; L.fed += mg; } else if (a.load && a.load.kind === 'protein') { L.fed += a.load.mg; a.load = null; } L.lastFed = simNow; if (a.crop > 0.01) a.crop -= 0.01; }
       a.state = 'go'; return 0.5; }
     case 'feedQ': { const q = COL.queen, mg = Math.min(a.crop, (BIO.queenResMax - q.res) / BIO.mgDays); a.crop -= mg; q.crop += mg; a.state = 'go'; return 0.5; }
-    case 'pickBrood': { const b = a.target; if (b && !b.carried && brood.includes(b) && cheb(a, b) <= 2) { b.carried = a; a.load = {kind: 'brood', ref: b}; } a.state = 'go'; return 0.3; }
+    case 'pickBrood': { const b = a.target; if (b && !b.carried && brood.includes(b) && cheb(a, b) <= 2) { b.carried = a; a.load = {kind: 'brood', ref: b}; } if (b) b.claimed = null; a.claim = null; a.state = 'go'; return 0.3; }
     case 'putBrood': { const b = a.load && a.load.ref, p = freeSpotNear(a, true); if (b && p) { Object.assign(b, p); b.carried = null; a.load = null; } a.state = 'go'; return 0.3; }
     case 'help': { const b = a.target; if (b && brood.includes(b) && b.kind === 'pupa' && simNow - b.stage >= BIO.pupa * DAY) eclose(b); a.state = 'go'; return 0.3; }
     case 'dropLoad': { const L = a.load; a.load = null;
@@ -1271,7 +1276,7 @@ function actWorker(a) {
   if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60) > 1 && a.task !== 'undertake' && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + 30; return 0.1; }
   const m = meet(a); if (m) return m;
   if (Math.random() < ANT.pGroom * 0.05) { a.state = 'groom'; return rnd(...ANT.groom); }
-  if (a.task === 'idle' && Math.random() < 0.1) { a.state = 'rest'; return rnd(...ANT.rest) * (1 + 6 * (1 - day)); }
+  if (a.task === 'idle' && Math.random() < 0.1) { a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
   if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage') chooseTask(a);
   // a full crop: share it out in the nest
   if (a.crop > 0.05 && !a.load && (a.task === 'forage' || a.task === 'nurse')) {
@@ -1279,20 +1284,21 @@ function actWorker(a) {
       if (cheb(a, COL.queen) <= 2) { a.state = 'feedQ'; return rnd(20, 60); }
       return antMove(a, {to: COL.queen, toW: 2});
     }
-    if (a.task === 'forage') { if (!under) return antMove(a, {to: a.home, toW: 2}); if (COL.settled && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3}); if (a.crop > 0.1) { a.state = 'rest'; return rnd(10, 40); } }
+    if (a.task === 'forage') { if (!under) return antMove(a, {to: a.home, toW: 2}); if (COL.brood && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3}); if (a.crop > 0.1) { a.state = 'rest'; return rnd(10, 40); } }
   }
   switch (a.task) {
     case 'undertake': { // carry the corpse out to the refuse pile
       if (!a.load) { a.task = 'idle'; return 0.1; }
       if (under) return antMove(a, {field: i => pherH[i], up: 0.6, to: a.home, toW: 0.5});
       if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.dropDist = rnd(15, 35) / voxMM; }
-      if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist) { a.state = 'dropLoad'; return 1; }
+      if (COL.midden) { if (Math.hypot(a.x - COL.midden.x, a.z - COL.midden.z) < 2.5 / voxMM) { a.state = 'dropLoad'; return 1; } return antMove(a, {to: COL.midden, toW: 2}); } // the colony's refuse pile
+      if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist) { COL.midden = {x: a.x, y: a.y, z: a.z}; a.state = 'dropLoad'; return 1; }
       return antMove(a, {away: a.exit});
     }
     case 'forage': {
       if (a.load) { // protein piece: to the brood pile
         if (!under) return antMove(a, {to: a.home, toW: 2, field: i => pherH[i]});
-        if (!COL.settled) { a.state = 'dropLoad'; return 0.5; }
+        if (!COL.brood) { a.state = 'dropLoad'; return 0.5; }
         if (mmDist(a, COL.brood) < 3) { a.fromFood = false; a.state = 'dropLoad'; return 1; }
         return antMove(a, {field: i => pherB[i], down: 0.3});
       }
@@ -1308,7 +1314,7 @@ function actWorker(a) {
       return antMove(a, {field: fGet, noise: 1.8});
     }
     case 'nurse': {
-      if (!COL.settled) { // brood still on the surface: keep it together and guard it
+      if (!COL.brood) { // no nest site yet: keep the brood together and guard it
         if (a.load) { if (mmDist(a, COL.queen) < 3) { a.state = 'putBrood'; return 0.5; } return antMove(a, {to: COL.queen, toW: 2}); }
         return antMove(a, {to: brood[0] || COL.queen, toW: 1});
       }
@@ -1316,7 +1322,9 @@ function actWorker(a) {
         if (mmDist(a, COL.brood) < 3) { a.state = 'putBrood'; return 0.5; }
         return under ? antMove(a, {field: i => pherB[i], down: 0.4, to: COL.brood, toW: 0.3}) : antMove(a, {to: a.home, toW: 2, field: i => pherB[i]});
       }
-      const stray = brood.find(b => !b.carried && mmDist(b, COL.brood) > 5);
+      if (a.claim && (a.claim.carried || !brood.includes(a.claim) || mmDist(a.claim, COL.brood) <= 5)) a.claim = null;
+      const stray = a.claim || brood.find(b => !b.carried && !b.claimed && mmDist(b, COL.brood) > 5);
+      if (stray && !a.claim) { a.claim = stray; stray.claimed = a; }
       if (stray) { if (cheb(a, stray) <= 2) { a.target = stray; a.state = 'pickBrood'; return rnd(2, 5); }
         if (mmDist(a, stray) < 8 || !under) return antMove(a, {to: stray, toW: 2.5});
         return antMove(a, {field: i => pherH[i], up: 0.6, to: a.home, toW: 0.4}); }
@@ -1347,7 +1355,7 @@ function actWorker(a) {
     }
     default: // idle: short patrols inside the nest, close to the brood
       if (!under) return antMove(a, {to: a.home, toW: 1.5, field: i => pherH[i]});
-      if (COL.settled && mmDist(a, COL.brood) > 15) return antMove(a, {field: i => pherB[i]});
+      if (COL.brood && mmDist(a, COL.brood) > 15) return antMove(a, {field: i => pherB[i]});
       return antMove(a, {noise: 2});
   }
 }
@@ -1409,17 +1417,19 @@ function settleItems() {
 }
 // every ant runs on its own clock; the colony clock advances to what the slowest one has really simulated, so
 // fast time-lapse never lets physiology run ahead of behaviour (the effective speed is shown with the clock)
-let effScale = 1;
+let effScale = 1, rr = 0;
 function antsUpdate(dt) {
-  const target = antClock + dt * timeScale, cap = Math.max(40, Math.floor(6000 / Math.max(1, ants.length)));
-  let reached = target;
-  for (const a of ants) {
+  const target = antClock + dt * timeScale, t0 = performance.now(), budget = innerWidth < 800 ? 3 : 5, n0 = ants.length;
+  let reached = target, out = false;
+  for (let k = 0; k < n0; k++) {
+    const a = ants[(k + rr) % n0];
     if (a.dead) { a.t = target; continue; }
     if (a.t + a.wait > target) continue;
     let n = 0;
-    while (a.t + a.wait <= target && n++ < cap) { a.t += a.wait; const px = a.x, py = a.y, pz = a.z; a.wait = antAct(a); if (window.__antCheck) window.__antCheck(a, px, py, pz); }
+    while (a.t + a.wait <= target && !out && (++n & 15 || performance.now() - t0 < budget || (out = true, false))) { a.t += a.wait; const px = a.x, py = a.y, pz = a.z; a.wait = antAct(a); if (window.__antCheck) window.__antCheck(a, px, py, pz); }
     if (a.t + a.wait <= target) reached = Math.min(reached, a.t + a.wait);
   }
+  rr = (rr + 1) % Math.max(1, ants.length);
   const adv = reached - antClock; effScale = dt > 0 ? adv / dt : 1;
   simNow = reached; colonyTick(adv); antClock = reached;
   if ((fN & 7) === 0) settleItems();
@@ -1438,7 +1448,7 @@ const antLabel = {go: 'unterwegs', dig: 'gräbt', drop: 'legt Sand ab', rest: 'r
 const taskLabel = {idle: 'Innendienst', nurse: 'Brutpflege', dig: 'Bauen', forage: 'Futtersuche', undertake: 'Bestattung'};
 function describeAnt(a) {
   if (a.dead) return 'tot';
-  const s = a.queen ? (COL.settled ? (a.state === 'rest' ? 'Königin ruht bei der Brut' : 'Königin') : 'Königin sucht eine Kammer') : antLabel[a.state] + (a.state === 'go' ? ' · ' + taskLabel[a.task] : '');
+  const s = a.queen ? (COL.settled ? (a.state === 'rest' ? 'Königin ruht bei der Brut' : 'Königin') : 'Königin zieht ins Nest ein') : antLabel[a.state] + (a.state === 'go' ? ' · ' + taskLabel[a.task] : '');
   const load = a.carry ? ' · trägt Sand' : a.load ? ' · trägt ' + {protein: 'Beute', brood: 'Brut', dead: 'eine Tote'}[a.load.kind] : '';
   return s + load + (a.crop > 0.03 ? ' · Kropf voll' : '') + ' · Reserve ' + Math.max(0, a.res).toFixed(0) + ' Tage';
 }
@@ -1461,7 +1471,7 @@ function antsDraw() {
 const xrayOn = () => typeof xray !== 'undefined' && xray;
 function colonySummary() {
   const L = living(), w = L.filter(a => !a.queen).length, c = k => brood.filter(b => b.kind === k).length;
-  const q = COL.queen && !COL.queen.dead ? (COL.settled ? 'Königin' : 'Königin auf Kammersuche') : 'keine Königin';
+  const q = COL.queen && !COL.queen.dead ? (COL.settled ? 'Königin' : 'Königin zieht ein') : 'keine Königin';
   return `${w} Arbeiterinnen · ${q} · Brut: ${c('egg')} Eier, ${c('larva')} Larven, ${c('pupa')} Puppen` + (COL.born ? ` · ${COL.born} geschlüpft` : '') + (COL.died ? ` · ${COL.died} gestorben` : '');
 }
 // let the freshly built terrarium come to rest before it is shown: nothing moves at the start
