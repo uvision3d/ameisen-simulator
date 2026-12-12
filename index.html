@@ -1055,7 +1055,7 @@ function surfaceCells(cx, cz, r) { // free cells lying on the sand surface aroun
 function newAnt(p, o) {
   const a = Object.assign({x: p.x, y: p.y, z: p.z, h: new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(), state: 'go', task: 'idle', wait: Math.random(), t: simNow,
     carry: 0, load: null, crop: 0, res: rnd(8, BIO.resMax), age: rnd(10, 120), born: simNow, life: rnd(...BIO.life), target: -1,
-    home: {x: entrance.x | 0, y: VYS + 1, z: entrance.z | 0}, exit: null, odo: 0, odoB: 1e9, odoF: 1e9, fromFood: false, dropDist: 0, since: 0, taskSince: simNow,
+    home: {x: entrance.x | 0, y: VYS + 1, z: entrance.z | 0}, exit: null, homeTries: 0, lostUntil: 0, pc: 0, pp: null, odo: 0, odoB: 1e9, odoF: 1e9, fromFood: false, dropDist: 0, since: 0, taskSince: simNow,
     nextMeet: 0, pellets: 0, fed: 0, dead: false, deadAt: 0, mesh: null, path: null}, o);
   ants.push(a); return a;
 }
@@ -1150,6 +1150,11 @@ function takeGrain(a, i) {
 // one step over the surface; o holds the goal: route fields (descend), up/down bias, a point to go to or away from
 function antMove(a, o) {
   const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD);
+  if (++a.pc % 60 === 0) { // progress check
+    if (a.pp && (o.to || o.field) && Math.hypot(a.x - a.pp.x, a.y - a.pp.y, a.z - a.pp.z) * voxMM < 1.5 && simNow > a.lostUntil) a.lostUntil = simNow + rnd(15, 45);
+    a.pp = {x: a.x, y: a.y, z: a.z};
+  }
+  if (simNow < a.lostUntil) o = {noise: 3, dig: o.dig, alarm: o.alarm};
   const fC = o.field ? o.field(ci) : 1e9;
   let best = null, bs = -1e9;
   for (const n of N26) {
@@ -1179,7 +1184,7 @@ function antMove(a, o) {
   pAdd(pherT, pherTt, hi, ANT.tauT, a.carry || a.load ? 1 : 0.3);
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
-    if (mmDist(a, COL.brood) < 4) a.odoB = 0; else a.odoB = Math.min(a.odoB + st, pherB[hi]);
+    if (mmDist(a, COL.brood) < 2) a.odoB = 0; else a.odoB = Math.min(a.odoB + st, pherB[hi]);
     if (a.odoB < pherB[hi]) pherB[hi] = a.odoB;
   }
   if (a.fromFood) { a.odoF = Math.min(a.odoF + st, fGet(hi)); pherF[hi] = a.odoF; pherFt[hi] = simNow; } // recruitment trail from the food
@@ -1190,6 +1195,18 @@ function antMove(a, o) {
   }
   if (a.load && a.load.ref) Object.assign(a.load.ref, {x: a.x, y: a.y, z: a.z});
   return stepTime(a, best[3]);
+}
+// homing on the surface to the remembered exit; if the entrance has been closed by sand (crater rubble rolling back),
+// the ant puts its load down and digs it open again, as real ants do
+function goHome(a, o) {
+  if (Math.hypot(a.x - a.home.x, a.z - a.home.z) * voxMM < 2.5 && Math.abs(a.y - a.home.y) * voxMM < 3) {
+    if (++a.homeTries > 40) {
+      a.homeTries = 0;
+      if (a.load) { a.state = a.load.kind === 'brood' ? 'putBrood' : 'dropLoad'; return 0.5; }
+      if (!a.carry) { const t = pickDigCell(a, true); if (t >= 0) { a.task = 'dig'; a.since = simNow; a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
+    }
+  } else a.homeTries = 0;
+  return antMove(a, Object.assign({to: a.home, toW: 2, field: i => pherH[i]}, o));
 }
 // task allocation: response thresholds that shift with age (young: brood care, middle: building, old: foraging)
 function chooseTask(a) {
@@ -1276,7 +1293,7 @@ function actWorker(a) {
     case 'help': { const b = a.target; if (b && brood.includes(b) && b.kind === 'pupa' && simNow - b.stage >= BIO.pupa * DAY) eclose(b); a.state = 'go'; return 0.3; }
     case 'dropLoad': { const L = a.load; a.load = null;
       if (L && L.kind === 'dead') { const p = freeSpotNear(a, true) || a; Object.assign(L.ref, p); }
-      else if (L && L.kind === 'protein') { const p = freeSpotNear(a, true) || a; const old = food.find(f => f.inside && f.type === 'protein' && mmDist(f, p) < 2); if (old) old.mg += L.mg; else Object.assign(addFood('protein', p, L.mg), {inside: true}); }
+      else if (L && L.kind === 'protein') { const p = freeSpotNear(a, true) || a; const old = food.find(f => f.inside === !outside(p.x, p.y, p.z) && f.type === 'protein' && mmDist(f, p) < 2); if (old) old.mg += L.mg; else Object.assign(addFood('protein', p, L.mg), {inside: !outside(p.x, p.y, p.z)}); }
       a.state = 'go'; if (a.task === 'undertake') a.task = 'idle'; return 0.3; }
     case 'alarm': if (simNow < a.calmAt && pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60) > 0.3) return antMove(a, {alarm: true, noise: 2.5}); a.state = 'go'; a.calmAt = simNow; return 0.1;
     case 'rest': case 'groom': case 'antenna': case 'troph': a.state = 'go'; break;
@@ -1292,7 +1309,7 @@ function actWorker(a) {
       if (cheb(a, COL.queen) <= 2) { a.state = 'feedQ'; return rnd(20, 60); }
       return antMove(a, {to: COL.queen, toW: 2});
     }
-    if (a.task === 'forage') { if (!under) return antMove(a, {to: a.home, toW: 2}); if (COL.brood && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3}); if (a.crop > 0.1) { a.state = 'rest'; return rnd(10, 40); } }
+    if (a.task === 'forage') { if (!under) return goHome(a); if (COL.brood && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3}); if (a.crop > 0.1) { a.state = 'rest'; return rnd(10, 40); } }
   }
   switch (a.task) {
     case 'undertake': { // carry the corpse out to the refuse pile
@@ -1305,16 +1322,16 @@ function actWorker(a) {
     }
     case 'forage': {
       if (a.load) { // protein piece: to the brood pile
-        if (!under) return antMove(a, {to: a.home, toW: 2, field: i => pherH[i]});
+        if (!under) return goHome(a);
         if (!COL.brood) { a.state = 'dropLoad'; return 0.5; }
-        if (mmDist(a, COL.brood) < 3) { a.fromFood = false; a.state = 'dropLoad'; return 1; }
+        if (mmDist(a, COL.brood) < 4) { a.fromFood = false; a.state = 'dropLoad'; return 1; }
         return antMove(a, {field: i => pherB[i], down: 0.3});
       }
       if (a.crop > 0.05) { a.fromFood = false; return antMove(a, {}); }
       a.fromFood = false;
       if (under) return antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4});
       if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.since = simNow; }
-      if (simNow - a.since > 20 * 60) { a.task = 'idle'; a.taskSince = simNow; return antMove(a, {to: a.home, toW: 2}); } // give up, go home
+      if (simNow - a.since > 20 * 60) { a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // give up, go home
       let near = null, nd = 1e9; // food within reach of the antennae
       for (const f of food) if (!f.inside && f.mg > 0.01) { const d = mmDist(f, a); if (d < nd) { nd = d; near = f; } }
       if (near && nd < 1.6) { a.target = near; a.state = near.type === 'sugar' ? 'drink' : 'cut'; return near.type === 'sugar' ? rnd(30, 90) : rnd(20, 60); }
@@ -1327,8 +1344,8 @@ function actWorker(a) {
         return antMove(a, {to: brood[0] || COL.queen, toW: 1});
       }
       if (a.load && a.load.kind === 'brood') {
-        if (mmDist(a, COL.brood) < 3) { a.state = 'putBrood'; return 0.5; }
-        return under ? antMove(a, {field: i => pherB[i], down: 0.4, to: COL.brood, toW: 0.3}) : antMove(a, {to: a.home, toW: 2, field: i => pherB[i]});
+        if (mmDist(a, COL.brood) < 4) { a.state = 'putBrood'; return 0.5; }
+        return under ? antMove(a, {field: i => pherB[i], down: 0.4, to: COL.brood, toW: 0.3}) : goHome(a);
       }
       if (a.claim && (a.claim.carried || !brood.includes(a.claim) || mmDist(a.claim, COL.brood) <= 5)) a.claim = null;
       const stray = a.claim || brood.find(b => !b.carried && !b.claimed && mmDist(b, COL.brood) > 5);
@@ -1359,10 +1376,10 @@ function actWorker(a) {
       const D = pGet(pherD, pherDt, pIdx(a.x, a.y, a.z), ANT.tauD);
       const rate = ((under ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15) + (under && free < 11 ? ANT.digTip : 0)) * COL.stim.dig / 0.25;
       if (Math.random() < rate * 0.05) { const t = pickDigCell(a, under); if (t >= 0) { a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
-      return antMove(a, under ? {down: 0.35, dig: true} : {to: a.home, toW: 1.3, dig: true});
+      return under ? antMove(a, {down: 0.35, dig: true}) : goHome(a, {toW: 1.3, dig: true});
     }
     default: // idle: short patrols inside the nest, close to the brood
-      if (!under) return antMove(a, {to: a.home, toW: 1.5, field: i => pherH[i]});
+      if (!under) return goHome(a, {toW: 1.5});
       if (COL.brood && mmDist(a, COL.brood) > 15) return antMove(a, {field: i => pherB[i]});
       return antMove(a, {noise: 2});
   }
