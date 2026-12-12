@@ -24,5 +24,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 Ameise als Modell mit Körper (Dreifußgang-Animation), Futter, Königin/Brut, Trophallaxis, mehrere Arbeiterinnen mit Aufgabenteilung. Ameisen lesen und ändern das CPU-Gitter direkt und melden Grabstellen per `supDirty`, damit Untergrabenes einstürzt.
 
 ## Hinweise
+- Jede Änderung am Ameisenverhalten vom Projekt-Agenten `ameisen-experte` (`.claude/agents/ameisen-experte.md`) biologisch gegenprüfen lassen, bevor sie veröffentlicht wird.
+- Jede Änderung an Rendering, Simulation oder Ameisen-Schleife vom Projekt-Agenten `echtzeit-3d-experte` (`.claude/agents/echtzeit-3d-experte.md`) auf Performance (vor allem Handy) prüfen lassen.
 - Vor jeder Veröffentlichung im Browser prüfen: Sandmenge bleibt erhalten, beide Puffer identisch, keine schwebenden Körner.
 - Ziel: läuft flüssig auf Handys (adaptive Pixeldichte, kleinere Voxel nur auf Desktop).
