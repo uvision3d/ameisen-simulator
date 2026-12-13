@@ -58,6 +58,12 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
   - Werkzeug „+ Ameise“: Tippen setzt eine Arbeiterin ab, in einen Tunnel vor der Scheibe oder auf die Oberfläche über der getippten Stelle (`dropAnt`).
   - Jede Ameise läuft auf eigener Uhr (`a.t`). Die Kolonieuhr folgt der langsamsten. Die Arbeit pro Frame ist zeitbegrenzt (5 ms Desktop / 3 ms Handy). `effScale` zeigt die erreichte Raffung.
   - Bewegung nur durch freie Zellen (`passable`, kein Diagonal-Durchschlüpfen). Abgebissen werden nur freiliegende Körner (`pickDigCell`).
+  - Gedränge (Dez. 2026, Schalter im Entwicklermenü, `ameisenfarm-crowd`, `CROWD`):
+    - Belegungsgitter auf dem ~1-mm-Raster (`occN`, `occA`, `occPut`): Arbeiterin 3 Zellen entlang der Richtung, Königin 5; jedes Bild neu aufgebaut (`occRebuild`), pro Schritt nachgeführt (`antMove` stempelt aus/ein). Grobgitter `occC` (~3 mm) für den schnellen Test „jemand in der Nähe?“ (`occNear`).
+    - Schrittwahl (`crowdCell`): Strafe je Ameise in Ziel- und Kopfzelle: entgegenkommend 1, Beladene/Königin für Unbeladene 1,8 (Vorrang Beladener, Dussutour 2009, Atta, übertragen), ruhend (`STILL`) 0,5, gleiche Richtung 0,3; eigene Gewichtung Königin 0,3, beladen 0,5. Schritt in belegte Zelle: Schrittzeit × (1 + 0,8·entgegen + 0,4·ruhend + 0,15·folgend), max. 2,6 (`a.sq`, Quetschen).
+    - Umkehr im Stau unter der Erde: nach > 5 mm (beladen 10 mm) Quetschen gegen Entgegenkommende p 0,2 je Schritt, 2–6 s weg (`a.jam`, `a.backUntil`; Aguilar 2018).
+    - Darstellung (`antsSpread`, `spreadPair`): Körper als Kapseln (Arbeiterin 4 × 1,1 mm, Königin 8,5 × 2,6 mm); seitliches Ausweichen auf der Lauffläche (Unbeladene weichen Beladenen, alle der Königin), ohne Platz wird die Unbeladene angehoben; Laufende klettern über Ruhende (Anhebung um deren Körperhöhe). Versatz geglättet in `a.vo`; die verfolgte Arbeiterin setzt die Füße auf den Rücken der anderen (`footQ`).
+    - Kosten (Handy-Emulation): bei realistischer Dichte (70 Ameisen in ~3600 mm³ Nest) Zeichnen +0,1–0,2 ms, Kolonie-Durchsatz −15 %; bei 200 Ameisen dicht gedrängt Zeichnen +0,8 ms. Überlappungen −50 bis −80 %.
   - Felder auf ~1-mm-Raster:
     - Grabpheromon D (τ 1000 s), Spur T (Halbwertszeit 47 min, τ 4070 s, Beckers 1993)
   - Spur und Rekrutierung (Lasius niger):
@@ -100,6 +106,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Uhr oben links, darunter die Tätigkeiten der Arbeiterinnen (`actsText`/`actGroup`: Bauen, Brutpflege, Futtersuche, Blattlauspflege, Wache, Bestattung, Innendienst, Futter teilen (Trophallaxis), Fühlerkontakt (Antennation), Putzen (selbst und gegenseitig), Alarm, Ruhen; 1×/s)
     - „Ameise“ verfolgt reihum alle lebenden Tiere inkl. Königin, Zustand im Hinweis
     - Statistik mit Kolonie-Zusammenfassung
+- Arbeiterinnen als 3D-Modell (`assets/worker/`, im Artifact Assets `worker_lod1.glb` `/_blob/10c2e28c0cd83f9286813abbc296c6a0`, `worker_lod1_vat.json` `/_blob/150c97381a9b3873929dbd6115183daa`, VAT als Zip `/_blob/77e8aad3056c4e797aff839351fe3ca4`, entpackt mit `DecompressionStream('deflate-raw')`): alle als eine VAT-InstancedMesh (`workerVAT`, ein Draw-Call, Clips walk/carry/dig/idle nach sichtbarem Tempo, `vatAnt`), die verfolgte als geskinntes LOD1 mit Fuß-IK wie die Königin (`worker3d`, `worker3dUpdate`). Punktkörper bleibt unsichtbar für Position, Richtung und Last. Abschaltbar im Entwicklermenü (`ameisenfarm-w3d`). Gemessen (Handy-Emulation): fps an 20,8 / aus 21,5.
 - Königin als geriggtes 3D-Modell (`assets/queen/queen_lod1.glb`, 4k Dreiecke, meshopt + WebP; im Artifact als Asset `/_blob/70856a910e1d09e2c82c35ecf6fe7227`): `queen3dUpdate` tauscht den Ellipsoiden gegen das Modell, Clip nach sichtbarer Geschwindigkeit (`walk` timeScale = v/4,8 mm/s, `idle`, `lay` nach jedem Ei), Durchsicht über `renderOrder`.
   - Ausrichtung (`orientOnSurface`): Kopf in Laufrichtung, Bauch zur Fläche (Boden, Schachtwand; die Scheiben zählen nicht; im Schacht mit Sand beidseits Rücken zum Betrachter).
   - Fuß-IK (`queenIK`, `grainNear`, `footAt`, `ikLeg`): jeder Fuß steht auf einem freiliegenden Korn (freie Seite zum Körper, Suche ~1,8 mm), jenseits einer Scheibe auf dem Glas. Dreifuß-Gang (L1 R2 L3 / R1 L2 R3): die Gruppe, deren Füße am weitesten zurückliegen, hebt ab (Schritt ab 0,9 mm, Schwungdauer nach Tempo 0,05–0,25 s, Hub 0,5 mm). CCD über Femur, Tibia, Tarsus (Tarsuslänge aus den gebundenen Vertices) ausgehend von der Clip-Pose; Körperhöhe folgt den Füßen (`hOff`, ±0,6 mm). Bei `lay`/`groom` keine IK. Kosten gemessen 0,004 ms pro Bild, 0,14 ms bei Neusuche aller Füße. Abschaltbar im Entwicklermenü (`ameisenfarm-q3d` = 0). Auf dem Handy vom Nutzer gemessen: fps in Ordnung.
@@ -108,7 +115,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 - Durchsicht (Button): Sand halbtransparent. Ein zweiter Shader-Marsch hinter der Oberfläche (`uXray`, auf die Boxtiefe begrenzt) färbt von Sand umschlossene Hohlräume dunkel, damit Tunnel und Kammern sichtbar werden. Ameisen, Brut und Futter werden darüber gezeichnet.
 
 ## Nächster Schritt
-Arbeiterin-Modell einbauen (`assets/worker/`: LOD0/1/2, VAT für die Masse in einem Draw-Call, siehe README dort); Performance mit dem Nutzer abstimmen. Offene Punkte der Experten:
+Offene Punkte der Experten:
 - Biologie: Umlagern nach Feuchte, Rekrutierung im Nest, Eiablage an Protein koppeln.
 - Performance: InstancedMesh für Kolonie-Objekte, Zwischenspeicher in `antMove`, Raster statt O(n)-Suchen, `supSolveDirty` ins Zeitbudget, `queenField` speicherschonender.
 

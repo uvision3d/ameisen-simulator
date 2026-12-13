@@ -85,6 +85,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span><span style="--c:#ffd140">Revier</span></p>
     <label style="margin-top:12px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="q3din"> Königin als 3D-Modell (lädt neu)</label>
     <label style="margin-top:6px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="w3din"> Arbeiterinnen als 3D-Modell (lädt neu)</label>
+    <label style="margin-top:6px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="crowdin"> Gedränge: ausweichen, quetschen, klettern</label>
     <dl id="devinfo"></dl>
     <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
     <h3>Kolonie-Monitor</h3>
@@ -1070,10 +1071,49 @@ const pIdx = (x, y, z) => ((x / PSZ) | 0) + ((y / PSZ) | 0) * PX + ((z / PSZ) | 
 // each ant runs on its own clock: an ant behind the last writer must not see the signal grow (elapsed time clamped at 0)
 const pGet = (a, at, i, tau) => a[i] * Math.exp(-Math.max(0, simNow - at[i]) / tau);
 function pAdd(a, at, i, tau, v) { a[i] = pGet(a, at, i, tau) + v; at[i] = Math.max(at[i], simNow); }
-const N26 = [];
-for (let z = -1; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y || z) { const l = Math.hypot(x, y, z); N26.push([x, y, z, l, x / l, y / l, z / l]); }
+const N26 = [], HK = 1.4 / voxMM; // [dx, dy, dz, length, unit x, y, z, head offset x, y, z (1.4 mm ahead, in voxels)]
+for (let z = -1; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y || z) { const l = Math.hypot(x, y, z); N26.push([x, y, z, l, x / l, y / l, z / l, Math.round(x / l * HK), Math.round(y / l * HK), Math.round(z / l * HK)]); }
 const isSolid = (x, y, z) => { if (y >= VY) return false; if (!vin(x, y, z)) return true; const i = x + y * VX + z * SXY; return vox[i] !== 0 || obj[i] !== 0; };
 const antFree = (x, y, z) => vin(x, y, z) && vox[x + y * VX + z * SXY] === 0 && obj[x + y * VX + z * SXY] === 0;
+// ---------- crowding: the ~1-mm cells (pheromone grid) the ants' bodies take up ----------
+// a worker covers three cells along her heading (head, middle, gaster: 4 mm), the queen five (8.5 mm). One ant per cell is remembered,
+// so a newcomer can tell an oncoming, a following, a laden and a resting nestmate apart. Rebuilt every frame, kept up to date per step.
+const occN = new Uint8Array(PX * PY * PZ), occA = new Array(PX * PY * PZ).fill(null), OCC_W = [-1.4, 0, 1.4], OCC_Q = [-3, -1.5, 0, 1.5, 3];
+const STILL = new Set(['rest', 'groom', 'feed', 'feedQ', 'groomQ', 'help', 'troph', 'antenna', 'allogroom', 'guard']); // standing in one place
+const laden = a => !!(a.carry || a.load);
+function occPut(a, on) {
+  if (!on) { if (a.ocn) occCoarse(a.ocP, -1); for (let k = 0; k < a.ocn; k++) { const i = a.oc[k]; if (occN[i]) occN[i]--; } a.ocn = 0; return; }
+  if (a.dead) return;
+  a.ocP = a.ocP || {x: 0, y: 0, z: 0}; a.ocP.x = a.x; a.ocP.y = a.y; a.ocP.z = a.z; occCoarse(a.ocP, 1);
+  if (!a.oc) a.oc = new Int32Array(5);
+  const ks = a.queen ? OCC_Q : OCC_W, h = a.h, s = 1 / voxMM; let n = 0;
+  for (const k of ks) {
+    const x = Math.min(VX - 1, Math.max(0, Math.round(a.x + h.x * k * s))), y = Math.min(VY - 1, Math.max(0, Math.round(a.y + h.y * k * s))), z = Math.min(VZ - 1, Math.max(0, Math.round(a.z + h.z * k * s)));
+    const i = pIdx(x, y, z); let dup = false; for (let m = 0; m < n; m++) if (a.oc[m] === i) dup = true; if (dup) continue;
+    a.oc[n++] = i; if (occN[i] < 255) occN[i]++; occA[i] = a;
+  }
+  a.ocn = n;
+}
+const CROWD = {on: localStorage.getItem('ameisenfarm-crowd') !== '0'}; CROWD.spread = CROWD.on; // developer menu switch (costs ~15 % of the colony work in a crowded nest)
+const OCS = Math.max(1, Math.round(3 / voxMM)), OCX = Math.ceil(VX / OCS) + 1, OCY = Math.ceil(VY / OCS) + 1, OCZ = Math.ceil(VZ / OCS) + 1, occC = new Uint16Array(OCX * OCY * OCZ); // ants per ~3-mm cell (centres)
+function occCoarse(a, d) { const i = Math.round(a.x / OCS) + Math.round(a.y / OCS) * OCX + Math.round(a.z / OCS) * OCX * OCY; if (d > 0 || occC[i]) occC[i] += d; }
+function occNear(a) { // anyone within ~3 mm? the 2x2x2 coarse cells around the ant (cells are centred on multiples of OCS)
+  const x = Math.floor(a.x / OCS), y = Math.floor(a.y / OCS), z = Math.floor(a.z / OCS), i = x + y * OCX + z * OCX * OCY, X = 1, Y = OCX, Z = OCX * OCY;
+  return occC[i] + occC[i + X] + occC[i + Y] + occC[i + X + Y] + occC[i + Z] + occC[i + X + Z] + occC[i + Y + Z] + occC[i + X + Y + Z] > 0;
+}
+function occAnt(i) { const b = occA[i]; if (!b || b.dead || !b.ocn) return null; for (let m = 0; m < b.ocn; m++) if (b.oc[m] === i) return b; return null; }
+function occRebuild() { occN.fill(0); occC.fill(0); for (const a of ants) { a.ocn = 0; occPut(a, true); } }
+// what the ants already in a cell mean for one that wants to step in: an oncoming or crossing ant blocks (1), a laden one or the queen
+// blocks an unladen ant more (she gives way: priority of laden ants, Dussutour et al. 2009, Atta; assumed for Lasius), a resting one can
+// be climbed over (0.5), one walking the same way is followed (0.3). Counts go to _cOn/_cSt/_cFo.
+let _cOn = 0, _cSt = 0, _cFo = 0;
+function crowdCell(a, i) {
+  const c = occN[i]; if (!c) return 0;
+  const b = occAnt(i); if (!b) { _cOn += c; return c; }
+  if (STILL.has(b.state)) { _cSt += c; return 0.5 * c; }
+  if (a.h.x * b.h.x + a.h.y * b.h.y + a.h.z * b.h.z > 0.5) { _cFo += c; return 0.3 * c; }
+  _cOn += c; return (laden(b) || b.queen) && !laden(a) && !a.queen ? 1.8 * c : c;
+}
 // a diagonal step is only possible through open space, never through a crack between two solid cells
 function passable(x, y, z, dx, dy, dz) {
   if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 2) return true;
@@ -1420,15 +1460,20 @@ function takeGrain(a, i) {
   vox[i] = 0; vvx[i] = vvy[i] = 0; touch(x, y, z); supDirty(x, y, z, x, y, z);
 }
 // one step over the surface; o holds the goal: route fields (descend), up/down bias, a point to go to or away from
-function antMove(a, o) {
+// crowding: an ant steps around nestmates where there is room, squeezes past them in a narrow tunnel at about half speed, walks
+// over resting ones, and after squeezing more than ~5 mm against oncoming traffic underground she may turn back (unladen ones sooner;
+// reversals keep tunnels from clogging, Aguilar et al. 2018). Laden ants and the queen keep their way (Dussutour et al. 2004/2009).
+function antMove(a, o) { occPut(a, false); a.sq = 1; const t = antMove1(a, o); occPut(a, true); return t * a.sq; }
+function antMove1(a, o) {
   const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD), aC = o.alarmTo ? pGet(pherA, pherAt, ci, ANT.tauA) : 0;
   if (++a.pc % 60 === 0) { // progress check
     if (a.pp && (o.to || o.field) && Math.hypot(a.x - a.pp.x, a.y - a.pp.y, a.z - a.pp.z) * voxMM < 1.5 && simNow > a.lostUntil) a.lostUntil = simNow + rnd(15, 45);
     a.pp = {x: a.x, y: a.y, z: a.z};
   }
   if (simNow < a.lostUntil) o = {noise: 3, dig: o.dig, alarm: o.alarm};
-  const fC = o.field ? o.field(ci) : 1e9;
-  let best = null, bs = -1e9;
+  else if (simNow < a.backUntil) o = {noise: 2, dig: o.dig, alarm: o.alarm}; // turned back in a jam: a few seconds away from it
+  const fC = o.field ? o.field(ci) : 1e9, cf = a.queen ? 0.3 : laden(a) ? 0.5 : 1, near = CROWD.on && occNear(a);
+  let best = null, bs = -1e9, bOn = 0, bSt = 0, bFo = 0;
   for (const n of N26) {
     const x = a.x + n[0], y = a.y + n[1], z = a.z + n[2];
     if (!antFree(x, y, z) || !grip(x, y, z) || !passable(a.x, a.y, a.z, n[0], n[1], n[2])) continue;
@@ -1443,7 +1488,12 @@ function antMove(a, o) {
     if (o.dig) s += 1.2 * Math.tanh((pGet(pherD, pherDt, pi, ANT.tauD) - dC) * 0.5);
     if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, ANT.tauA) * 0.5); // run from the source of alarm
     if (o.alarmTo) s += (o.alarmW || 1.4) * Math.tanh((pGet(pherA, pherAt, pi, ANT.tauA) - aC) * 1.5); // go toward it
-    if (s > bs) { bs = s; best = n; }
+    _cOn = _cSt = _cFo = 0;
+    if (near) { // nestmates where body and head would be
+      const hx = x + n[7], hy = y + n[8], hz = z + n[9], ph = vin(hx, hy, hz) ? pIdx(hx, hy, hz) : pi;
+      if (occN[pi] || occN[ph]) s -= cf * (crowdCell(a, pi) + (ph !== pi ? crowdCell(a, ph) : 0));
+    }
+    if (s > bs) { bs = s; best = n; bOn = _cOn; bSt = _cSt; bFo = _cFo; }
   }
   if (!best) { a.h.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); return 0.2; }
   if (best[4] * gX + best[5] * gY < -0.3 && Math.random() < ANT.slip) { // slipping on loose sand when climbing
@@ -1453,6 +1503,11 @@ function antMove(a, o) {
   }
   a.x += best[0]; a.y += best[1]; a.z += best[2];
   a.h.multiplyScalar(0.5).add(_v.set(best[4], best[5], best[6])).normalize();
+  if (bOn + bSt + bFo) { a.sq = Math.min(2.6, 1 + 0.8 * Math.min(2, bOn) + 0.4 * Math.min(2, bSt) + 0.15 * bFo); COL.sq = (COL.sq || 0) + 1; } // squeezing past, climbing over, keeping behind
+  if (bOn && !a.queen) {
+    a.jam = (a.jam || 0) + best[3] * voxMM;
+    if (under && a.jam > (laden(a) ? 10 : 5) && Math.random() < 0.2) { a.h.negate(); a.backUntil = simNow + rnd(2, 6); a.jam = 0; COL.rev = (COL.rev || 0) + 1; }
+  } else a.jam = 0;
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
   if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
   if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
@@ -2059,11 +2114,13 @@ $('#catchskip').addEventListener('click', () => catchUpEnd(true));
 // every ant runs on its own clock; the colony clock advances to what the slowest one has really simulated, so
 // fast time-lapse never lets physiology run ahead of behaviour (the effective speed is shown with the clock)
 let effScale = 1, rr = 0, tickMs = 0, advCap = Infinity;
+const PERF = {upd: 0, acts: 0, draw: 0, frames: 0}; // accumulated time of the colony work and drawing (read by tests and the statistics)
 function antsUpdate(dt) {
   // the frame's goal is capped near what the budget managed lately, so every ant gets there and none is starved by the
   // ones processed first (otherwise the colony clock, which follows the slowest ant, stalls at high time-lapse)
   const want = catchUp ? Math.min(catchUp.target - antClock, dt * 1e5) : dt * timeScale; // catching up: as fast as the budget allows
   const target = antClock + Math.min(want, advCap), t0 = performance.now(), budget = Math.max(1, (catchUp ? (isMobile ? 16 : 20) : isMobile ? 3 : 5) - tickMs), n0 = ants.length;
+  occRebuild();
   let reached = target, out = false, n = 0; // the clock is read every 8 actions over all ants; last frame's colony bookkeeping is paid out of this budget
   for (let k = 0; k < n0; k++) {
     const a = ants[(k + rr) % n0];
@@ -2072,6 +2129,7 @@ function antsUpdate(dt) {
     while (a.t + a.wait <= target && !out && (++n & 7 || performance.now() - t0 < budget || (out = true, false))) { a.t += a.wait; const px = a.x, py = a.y, pz = a.z; a.wait = antAct(a); if (window.__antCheck) window.__antCheck(a, px, py, pz); }
     if (a.t + a.wait <= target) reached = Math.min(reached, a.t + a.wait);
   }
+  PERF.upd += performance.now() - t0; PERF.acts += n; PERF.frames++;
   rr = (rr + 1) % Math.max(1, ants.length);
   advCap = out ? Math.max(0.05, (reached - antClock) * 0.8, Math.min(advCap, want) * 0.6) : Math.min(advCap, want) * 1.3 + 0.05;
   const adv = reached - antClock; effScale = dt > 0 ? adv / dt : 1;
@@ -2198,19 +2256,24 @@ function ikLeg(l, T) { // cyclic coordinate descent, tarsus -> tibia -> femur, a
     bone.parent.getWorldQuaternion(_ip); _ir.copy(_ip).invert().multiply(_iq).multiply(_ip); bone.quaternion.premultiply(_ir); bone.updateMatrixWorld(true);
   }
 }
+function footQ(Q, h, body, out) { // on a nestmate's back (plane through its top) while climbing over her, else on grains or glass
+  const B = Q.back; if (B && h.distanceTo(B.p) < Q.backR) { out.copy(h).addScaledVector(B.n, -_ibk.copy(h).sub(B.p).dot(B.n)); return true; }
+  return footAt(h, body, out);
+}
+const _ibk = new THREE.Vector3();
 function rigIK(Q, dt) { // foot IK of a rigged model (queen, followed worker)
   if (!Q || !Q.legs) return;
   if (Q.noIK.includes(Q.cur)) { for (const l of Q.legs) l.set = false; return; } // laying, grooming, digging: the clip's legs
   const H = Q.holder; H.updateMatrixWorld(true);
   const up = _iw.set(0, 1, 0).applyQuaternion(H.quaternion), fwd = _if.set(0, 0, 1).applyQuaternion(H.quaternion), step = Q.step, moving = Q.v > 0.6;
   for (const l of Q.legs) { l.h.copy(l.home).applyMatrix4(H.matrix); if (moving) l.h.addScaledVector(fwd, step * 0.35); }
-  for (const l of Q.legs) if (!l.set || l.s < 0 && l.P.distanceTo(l.h) > 4 * step) { l.ok = footAt(l.h, H.position, l.P); if (!l.ok) l.P.copy(l.h); l.set = true; l.s = -1; } // first contact, or after a jump in time-lapse: set down at once
+  for (const l of Q.legs) if (!l.set || l.s < 0 && l.P.distanceTo(l.h) > 4 * step) { l.ok = footQ(Q, l.h, H.position, l.P); if (!l.ok) l.P.copy(l.h); l.set = true; l.s = -1; } // first contact, or after a jump in time-lapse: set down at once
   if (!Q.legs.some(l => l.s >= 0)) { // the tripod whose feet lag furthest behind lifts
     const need = [0, 0]; for (const l of Q.legs) need[l.g] = Math.max(need[l.g], l.P.distanceTo(l.h));
     const g = need[0] === need[1] ? 1 - (Q.lastG || 0) : need[0] > need[1] ? 0 : 1;
     if (need[g] > (moving ? step : 0.5 * step)) {
       Q.lastG = g; Q.swingT = moving ? Math.min(0.25, Math.max(0.05, 0.5 * Q.step * 120 / Math.max(Q.v, 0.1))) : 0.15;
-      for (const l of Q.legs) if (l.g === g) { l.P0.copy(l.P); l.ok = footAt(_ih.copy(l.h).addScaledVector(fwd, moving ? 0.5 * step : 0), H.position, l.P1); if (!l.ok) l.P1.copy(l.h); l.s = 0; }
+      for (const l of Q.legs) if (l.g === g) { l.P0.copy(l.P); l.ok = footQ(Q, _ih.copy(l.h).addScaledVector(fwd, moving ? 0.5 * step : 0), H.position, l.P1); if (!l.ok) l.P1.copy(l.h); l.s = 0; }
     }
   }
   let lift = 0, n = 0;
@@ -2386,7 +2449,10 @@ function worker3dUpdate(a, dt) { // the followed worker as the skinned model wit
   for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0);
   Q.mixer.update(dt);
   Q.holder.quaternion.copy(a.mesh.quaternion);
-  Q.holder.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(Q.holder.quaternion), Q.hOff);
+  Q.holder.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(Q.holder.quaternion), Q.hOff); if (a.vo) Q.holder.position.add(a.vo);
+  const u = a.under; // climbing over a nestmate: the feet stand on her back
+  if (u && u.mesh && a.lift > 0.3 * MM) { Q.back = Q.back || {p: new THREE.Vector3(), n: new THREE.Vector3()}; Q.back.n.copy(u.upv || _v.set(0, 1, 0)); Q.back.p.copy(u.mesh.position).addScaledVector(Q.back.n, 0.9 * spH(u)); Q.backR = spHalf(u) + 1.5 * MM; }
+  else if (Q.back) Q.back = null;
   rigIK(Q, dt);
 }
 function aphidDraw(f) { // instanced aphids along the twig, more as the colony grows
@@ -2412,15 +2478,85 @@ function orientOnSurface(a) {
   _qX.crossVectors(_qU, _qF); _qM.makeBasis(_qX, _qU, _qF); _qQ.setFromRotationMatrix(_qM);
   a.mesh.quaternion.slerp(_qQ, 0.3);
 }
+// visual crowding: bodies as capsules (worker 4 x 1.1 mm, 1 mm high; queen 8.5 x 2.6 mm, 2.4 mm high). Overlapping ants move apart
+// sideways along the surface they walk on (an unladen ant gives way to a laden one, everyone to the queen). Where sand leaves no room
+// the unladen one is pressed up (squeezing past in a tunnel); a moving ant that runs into a resting one climbs over her, lifted by her
+// body height. The offset is smoothed per ant (a.vo, terrarium frame); the followed worker then puts her feet on the other's back.
+const SBS = 4.5 * MM, SBX = Math.ceil(volSize.x / SBS) + 2, SBY = Math.ceil((volSize.y + 0.1) / SBS) + 2, SBZ = Math.ceil(volSize.z / SBS) + 2, _sb = new Int32Array(SBX * SBY * SBZ); let _sn = new Int32Array(256), _sk = new Int32Array(256);
+const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sD = new THREE.Vector3(), _sN = new THREE.Vector3(), _sT = new THREE.Vector3(), _sU = new THREE.Vector3();
+const _sL = [];
+const spR = a => (a.queen ? 1.3 : 0.55) * MM, spHalf = a => (a.queen ? 3.0 : 1.45) * MM, spH = a => (a.queen ? 2.4 : 1.0) * MM, spPrio = a => a.queen ? 4 : laden(a) ? 2 : 1;
+const solidAt = p => isSolid(Math.floor((p.x + volSize.x / 2) / VOX), Math.floor((p.y - T) / VOX), Math.floor((p.z + volSize.z / 2) / VOX));
+function antsSpread(dt) {
+  const L = _sL; L.length = 0;
+  for (const a of ants) {
+    if (a.dead || !a.mesh) continue;
+    if (!a.vo) { a.vo = new THREE.Vector3(); a.voA = new THREE.Vector3(); a.bp = new THREE.Vector3(); a.push = new THREE.Vector3(); a.hd = new THREE.Vector3(); a.upv = new THREE.Vector3(); }
+    if (a.queen && queen3d && queen3d.base) a.bp.copy(queen3d.base); else a.bp.copy(a.mesh.position).sub(a.voA);
+    a.hd.copy(a.look && a.look.lengthSq() > 1e-4 ? a.look : a.h).normalize(); a.upv.copy(a.qUp && a.qUp.lengthSq() > 1e-4 ? a.qUp : _sU.set(0, 1, 0)).normalize();
+    a.push.set(0, 0, 0); a.lift = 0; a.squeeze = 0; a.under = null; L.push(a);
+  }
+  if (!CROWD.spread) L.length = 0;
+  if (_sn.length < L.length) { _sn = new Int32Array(L.length * 2); _sk = new Int32Array(L.length * 2); }
+  _sb.fill(-1); // ants bucketed in 4.5-mm cells (longer than a worker), each pair looked at once
+  for (let i = 0; i < L.length; i++) {
+    const p = L[i].bp, kx = Math.min(SBX - 2, Math.max(1, 1 + Math.floor((p.x + volSize.x / 2) / SBS))), ky = Math.min(SBY - 2, Math.max(1, 1 + Math.floor(p.y / SBS))), kz = Math.min(SBZ - 2, Math.max(1, 1 + Math.floor((p.z + volSize.z / 2) / SBS)));
+    const k = kx + ky * SBX + kz * SBX * SBY; _sk[i] = k; _sn[i] = _sb[k]; _sb[k] = i;
+  }
+  for (let i = 0; i < L.length; i++) {
+    const a = L[i], k0 = _sk[i];
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+      for (let j = _sb[k0 + dx + dy * SBX + dz * SBX * SBY]; j >= 0; j = _sn[j]) {
+        if (j <= i) continue; const b = L[j], ex = b.bp.x - a.bp.x, ey = b.bp.y - a.bp.y, ez = b.bp.z - a.bp.z, rm = (a.queen || b.queen ? 6.5 : 4.0) * MM;
+        if (ex * ex + ey * ey + ez * ez < rm * rm) spreadPair(a, b); // centres close enough for the bodies to touch
+      }
+  }
+  for (const a of L) {
+    const r = spR(a); let lift = a.lift;
+    if (a.push.lengthSq() > 0) {
+      const pl = a.push.length(), cap = 0.8 * MM; if (pl > cap) a.push.multiplyScalar(cap / pl);
+      _sD.copy(a.push).normalize(); let f = 1; // does the sand leave room on that side?
+      for (; f > 0.2; f *= 0.5) if (!solidAt(_sT.copy(a.bp).addScaledVector(a.push, f).addScaledVector(_sD, r))) break;
+      if (f <= 0.2) f = 0;
+      if (f < 1 && spPrio(a) === 1) lift = Math.max(lift, Math.min(0.6 * spH(a), (1 - f) * a.squeeze)); // no room: pressed up while squeezing past
+      a.push.multiplyScalar(f);
+    }
+    _sT.copy(a.push).addScaledVector(a.upv, lift);
+    a.vo.lerp(_sT, Math.min(1, dt * 8));
+  }
+}
+function spreadPair(a, b) {
+  const ha = spHalf(a), hb = spHalf(b);
+  // closest points of the two body axes (segment-segment, Ericson 2005)
+  const d1 = _sA.copy(a.hd).multiplyScalar(2 * ha), d2 = _sB.copy(b.hd).multiplyScalar(2 * hb);
+  const r0 = _sD.copy(a.bp).addScaledVector(a.hd, -ha).sub(_sT.copy(b.bp).addScaledVector(b.hd, -hb));
+  const A = d1.dot(d1), E = d2.dot(d2), F = d2.dot(r0), C = d1.dot(r0), B = d1.dot(d2), den = A * E - B * B;
+  let s = den > 1e-12 ? Math.min(1, Math.max(0, (B * F - C * E) / den)) : 0, t = (B * s + F) / E;
+  if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -C / A)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (B - C) / A)); }
+  const n = _sN.copy(r0).addScaledVector(d1, s).addScaledVector(d2, -t), d = n.length(), rr = spR(a) + spR(b);
+  if (d >= rr) return;
+  const ov = rr - d; if (d > 1e-9) n.divideScalar(d); else n.crossVectors(a.hd, a.upv).normalize(); // from b to a
+  const sa = STILL.has(a.state), sb = STILL.has(b.state);
+  if (sb && !sa && !a.queen) { const l = spH(b) * Math.min(1, ov / (0.5 * rr)); if (l > a.lift) { a.lift = l; a.under = b; } return; } // walks over the resting one
+  if (sa && !sb && !b.queen) { const l = spH(a) * Math.min(1, ov / (0.5 * rr)); if (l > b.lift) { b.lift = l; b.under = a; } return; }
+  const pa = spPrio(a), pb = spPrio(b), wa = pb / (pa + pb);
+  _sT.copy(n).addScaledVector(a.upv, -n.dot(a.upv)); if (_sT.lengthSq() > 1e-12) a.push.addScaledVector(_sT.normalize(), ov * wa); a.squeeze += ov * wa;
+  _sT.copy(n).addScaledVector(b.upv, -n.dot(b.upv)); if (_sT.lengthSq() > 1e-12) b.push.addScaledVector(_sT.normalize(), -ov * (1 - wa)); b.squeeze += ov * (1 - wa);
+}
 function antsDraw(dt = 0) {
-  queen3dUpdate(COL.queen, dt);
+  const pt0 = performance.now(); antsDraw1(dt); PERF.draw += performance.now() - pt0;
+}
+function antsDraw1(dt) {
+  queen3dUpdate(COL.queen, dt); antsSpread(dt);
   const vt = performance.now() / 1000, fa = followAntRef, fw = worker3d && workerVAT && fa && !fa.queen && !fa.dead ? fa : null; let vi = 0;
   if (worker3d && !fw && worker3d.holder.visible) { worker3d.holder.visible = false; worker3d.ant = null; }
   for (const a of ants) {
     if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { const Q = queen3d; Q.base = (Q.base || gpos(a, new THREE.Vector3())).lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) orientOnSurface(a);
-      a.mesh.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(a.mesh.quaternion), Q.hOff); rigIK(Q, dt); continue; } // the model follows slopes and climbs walls, its feet stand on grains
+      a.mesh.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(a.mesh.quaternion), Q.hOff); if (a.vo) a.mesh.position.add(a.vo); rigIK(Q, dt); continue; } // the model follows slopes and climbs walls, its feet stand on grains
     const vatOn = workerVAT && !a.queen && !a.dead;
+    if (a.voA && a.mesh) a.mesh.position.sub(a.voA); // the smoothed cell position without last frame's crowding offset
     syncMesh(a, a.queen ? G.queen : G.ant, a.dead ? (a.sporing ? mouldMat : deadMat) : a.queen ? queenMat : vatOn ? hidMat : antMat);
+    if (a.vo && !a.dead) { a.mesh.position.add(a.vo); a.voA.copy(a.vo); } else if (a.voA) a.voA.set(0, 0, 0);
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
     if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { if (vatOn) orientOnSurface(a); else a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } } // body along the walking direction
     if (!a.bit) { a.bit = new THREE.Mesh(G.bit, soilMat); a.bit.position.set(0, 0, 2.3 * MM); a.mesh.add(a.bit); } // held in the mandibles
@@ -3093,6 +3229,7 @@ function applyDev() {
   location.hash = 'vox' + Math.round(mm * 100) + '-' + mode;
   location.reload();
 }
+$('#crowdin').checked = CROWD.on; $('#crowdin').addEventListener('change', e => { CROWD.on = CROWD.spread = e.target.checked; localStorage.setItem('ameisenfarm-crowd', e.target.checked ? '1' : '0'); if (!CROWD.on) for (const a of ants) if (a.vo) a.vo.set(0, 0, 0); });
 $('#w3din').checked = W3D; $('#w3din').addEventListener('change', e => { localStorage.setItem('ameisenfarm-w3d', e.target.checked ? '1' : '0'); location.reload(); });
 $('#q3din').checked = Q3D; $('#q3din').addEventListener('change', e => { localStorage.setItem('ameisenfarm-q3d', e.target.checked ? '1' : '0'); location.reload(); });
 voxSel.addEventListener('change', applyDev); simSel.addEventListener('change', applyDev);
@@ -3162,7 +3299,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {get queen3d() { return queen3d; }, queenIK: dt => rigIK(queen3d, dt), get workerVAT() { return workerVAT; }, get worker3d() { return worker3d; }, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {PERF, CROWD, get queen3d() { return queen3d; }, queenIK: dt => rigIK(queen3d, dt), get workerVAT() { return workerVAT; }, get worker3d() { return worker3d; }, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
