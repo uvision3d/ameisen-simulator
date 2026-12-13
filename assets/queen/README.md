@@ -145,7 +145,7 @@ Die Skripte im Einzelnen:
 - Proportionen liegen im Sollbereich (siehe oben). Der Schwerpunkt liegt innerhalb des Stützpolygons der 6 Füße.
 - Animationen:
   - Keine Durchdringungen zwischen Körperteilen. Ausnahme ist der gewollte Kontakt Fühlerspitze/Strigilis
-    in `groom` mit höchstens 0,018 mm.
+    in `groom` mit höchstens 0,012 mm.
   - Gelenke sinken höchstens 0,04 mm ein.
   - Boden: tiefster Punkt −0,003 mm. Schleifennaht 0 mm.
 - glb: Khronos-Validator 0 Fehler, 1 Warnung (`NODE_SKINNED_MESH_NON_ROOT`, harmlos: das Mesh hängt
