@@ -67,7 +67,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <select id="simsel"><option value="cpu">CPU (JavaScript)</option><option value="gpu" disabled>GPU (vorerst deaktiviert)</option></select>
     <label for="stepsin" id="stepslab" style="margin-top:12px">GPU-Schritte pro Bild: <output id="stepsout"></output></label>
     <input type="range" id="stepsin" min="1" max="64" step="1" style="width:100%">
-    <label for="cohin" style="margin-top:12px">Zusammenhalt des Sandes: <output id="cohout"></output></label>
+    <label for="cohin" style="margin-top:12px">Feuchte des Sandes: <output id="cohout"></output></label>
     <input type="range" id="cohin" min="0" max="100" step="1" style="width:100%">
     <label for="phersel" style="margin-top:12px">Pheromone anzeigen</label>
     <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option></select>
@@ -589,7 +589,7 @@ function step() {
     if (solid6(x, y, z) < 2) { vox[i] = v + 127; lc[chunkOf(x, y, z)]++; touch(x, y, z); }
   }
   if (tick & 1) bodiesStep();
-  if ((tick & 3) === 0) consolidate(6);
+  if ((tick & 3) === 0) consolidate(CONS_N);
   stepN++;
   for (let r = recheck.length - 1; r >= 0; r--) if (recheck[r].t <= stepN) { const b = recheck[r].b; recheck.splice(r, 1); supDirty(b[0], b[1], b[2], b[3], b[4], b[5]); }
   if (supFull && --supFull === 0) supSolve(true); // after tilting: once the tank is held still
@@ -622,12 +622,25 @@ function uploadVol() {
 // under a resting body the allowed span is shorter because it carries the extra weight.
 let SPAN, SPAN_L, SCAP;
 function setCohesion(spanMM) { SPAN = Math.min(4000, Math.max(6, Math.round(3 * spanMM / voxMM))); SPAN_L = Math.round(SPAN * 0.45); SCAP = SPAN + 4; }
-// developer slider 0..100 %: free span of packed sand 3..80 mm, loose grains slide less the moister the sand
-let cohesion = 50; // ≈ 30 mm free span: moist formicarium sand (new storage key so the firmer default applies once)
-try { const v = localStorage.getItem('ameisenfarm-cohesion-v2'); if (v !== null && +v >= 0 && +v <= 100) cohesion = +v; } catch (e) {}
-const cohesionSpan = c => 3 + 77 * (c / 100) ** 1.5;
-function applyCohesion(c) { cohesion = c; setCohesion(cohesionSpan(c)); FRICT = 0.3 - 0.25 * c / 100; } // moist grains slide less readily: steeper heaps (about 40-45° at the default)
-applyCohesion(cohesion);
+// sand parameters derived from moisture (water saturation S of the pore space, 0..1):
+//   capillary bridge force F = 2π·γw·R (γw = 0.072 N/m, grain d = 0.2 mm), Rumpf tensile strength σt = (1−ε)/ε · F/d²
+//   (ε = 0.4 → σt,max ≈ 1.7 kPa), scaled by f(S) = 27/4·S·(1−S)² (0 when dry or saturated, peak at S = 1/3);
+//   free span of a packed roof of thickness t = 5 mm under unit weight γ = 16 kN/m³: L = √(2·σt·t/γ), at least 3 mm;
+//   angle of repose of loose grains (Mohr-Coulomb with cohesion c ≈ σt): tan θ = tan 33° + 0.15·σt/(γ·h), h = 20 mm
+const MOIST = { gw: 0.072, d: 0.2e-3, eps: 0.4, t: 5e-3, gam: 16000, h: 0.02, phi: 33 };
+const sigmaMax = (1 - MOIST.eps) / MOIST.eps * (2 * Math.PI * MOIST.gw * MOIST.d / 2) / (MOIST.d * MOIST.d); // ≈ 1700 Pa
+const sandProps = S => {
+  const st = sigmaMax * 6.75 * S * (1 - S) ** 2;
+  const span = Math.max(3, 1000 * Math.sqrt(2 * st * MOIST.t / MOIST.gam));
+  const th = Math.min(60, Math.atan(Math.tan(MOIST.phi * Math.PI / 180) + 0.15 * st / (MOIST.gam * MOIST.h)) * 180 / Math.PI);
+  return { st, span, th };
+};
+let moisture = 35; // % saturation: moist formicarium sand, near the strength peak
+try { const v = localStorage.getItem('ameisenfarm-moisture'); if (v !== null && +v >= 0 && +v <= 100) moisture = +v; } catch (e) {}
+function applyMoisture(m) { moisture = m; const p = sandProps(m / 100); setCohesion(p.span); FRICT = Math.min(0.32, Math.max(0.03, 0.32 - 0.009 * (p.th - 32))); }
+applyMoisture(moisture);
+// ants hardly dig in dry or waterlogged sand (Monaenkova et al. 2015): dig rate follows the capillary strength curve
+const digMoist = () => { const S = moisture / 100; return Math.min(1, 6.75 * S * (1 - S) ** 2 / 0.5); };
 const atGlass = (x, z) => x === 0 || z === 0 || x === VX - 1 || z === VZ - 1;
 const sup = new Uint16Array(VN), obj = new Uint8Array(VN); // obj: 0 free, else id of the rigid body occupying the voxel
 let sb = null, supFull = 0, movedN = 0;
@@ -650,6 +663,7 @@ function lone(x, y, z, ux, uy) {
 // moist loose sand settles and binds again: a grain that has come to rest, lies on something and is embedded on most
 // sides becomes packed sand after a while, if it would be carried there (support taken from its packed neighbours)
 let conC = 0, conN = 0;
+const CONS_N = Math.max(6, Math.round(6 * (0.9 / voxMM) ** 3)); // chunks per pass: same consolidation rate per volume at every resolution
 function consolidate(chunks) {
   const nC = lc.length, ux = -D0y, uy = D0x;
   for (let k = 0; k < chunks; k++) {
@@ -1003,7 +1017,7 @@ addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.02
 // - grooming pauses and resting phases; a buried ant digs itself free
 // Time can run faster than real time (Zeitraffer); sand physics stays real-time.
 const ANT = {speed: 10, speedLoaded: 7, underground: 0.75, body: 1.1, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
-  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1800, tauT: 3500, tauF: 1800}; // pheromone lifetimes after Khuong et al. 2016 (building, ~30 min) and Beckers et al. 1993 (trail, half-life ~47 min)
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 3500, tauF: 1800}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
 const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
 const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
 let antClock = 0, timeScale = 1, entrance = null, clockStart = Date.now();
@@ -1128,7 +1142,7 @@ function addFood(type, p, mg) { const f = {type, x: p.x, y: p.y, z: p.z, mg, mes
 const stepTime = (a, len) => len * VOX * 120 / ((a.queen ? 6 : a.carry || a.load ? ANT.speedLoaded : ANT.speed) * (outside(a.x, a.y, a.z) ? 1 : ANT.underground) * (a.state === 'alarm' ? 1.6 : 1));
 const CONF = (() => { const r = 1.5 / voxMM, R = Math.ceil(r), o = []; for (let z = -R; z <= R; z++) for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if ((x || y || z) && Math.hypot(x, y, z) <= r) o.push([x, y, z]); return o; })();
 function openness(a) { let f = 0; for (const o of CONF) if (antFree(a.x + o[0], a.y + o[1], a.z + o[2])) f++; return f / CONF.length; } // free share within 1.5 mm
-const CHAMBER = {rx: 7, ry: 2.2}; // brood chamber: flat, about 14 mm wide and 4-5 mm high
+const CHAMBER = {rx: 7, ry: 2.9}; // brood chamber: flat, about 14 mm wide and ~6 mm high (L. niger galleries 5.5-5.9 mm high, Khuong et al. 2016)
 const inChamber = (x, y, z) => COL.brood && Math.hypot((x - COL.brood.x) * voxMM / CHAMBER.rx, (y - COL.brood.y - 1 / voxMM) * voxMM / CHAMBER.ry) <= 1;
 function pickDigCell(a, under) {
   const r = Math.max(1, Math.round(ANT.body / voxMM)), rb = ANT.body / voxMM; let best = -1, bs = -1e9;
@@ -1411,7 +1425,7 @@ function actWorker(a) {
       const op = under || !COL.brood ? openness(a) : 0.5, cham = inChamber(a.x, a.y, a.z) && mmDist(a, COL.brood) < CHAMBER.rx + 1;
       // tip of a 2-3 mm tunnel: ~30 % open within 1.5 mm, the middle of such a tunnel ~45 %; the founding shaft is limited by its radius instead
       const confine = cham ? 0.6 : !under ? 1 : Math.max(0, Math.min(1, (0.46 - op) / 0.15)) ** 2;
-      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * confine * COL.stim.dig / 0.25;
+      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * confine * digMoist() * COL.stim.dig / 0.25;
       if (Math.random() < rate * 0.05) { const t = pickDigCell(a, under); if (t >= 0) { a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
       return under ? antMove(a, {down: 0.35, dig: true}) : goHome(a, {toW: 1.3, dig: true});
     }
@@ -2056,9 +2070,9 @@ simSel.value = simGPU ? 'gpu' : 'cpu';
 stepsIn.value = gpuSteps; stepsOut.textContent = gpuSteps;
 if (!simGPU) stepsIn.style.display = $('#stepslab').style.display = 'none';
 const cohIn = $('#cohin'), cohOut = $('#cohout');
-const cohText = () => cohesion + ' % · trägt ' + cohesionSpan(cohesion).toFixed(0).replace('.', ',') + ' mm frei';
-cohIn.value = cohesion; cohOut.textContent = cohText();
-cohIn.addEventListener('input', () => { applyCohesion(+cohIn.value); cohOut.textContent = cohText(); supFull = 20; try { localStorage.setItem('ameisenfarm-cohesion-v2', cohesion); } catch (e) {} });
+const cohText = () => { const p = sandProps(moisture / 100); return moisture + ' % · Zugfestigkeit ' + (p.st / 1000).toFixed(1).replace('.', ',') + ' kPa · trägt ' + p.span.toFixed(0) + ' mm frei · Schüttwinkel ' + p.th.toFixed(0) + '°'; };
+cohIn.value = moisture; cohOut.textContent = cohText();
+cohIn.addEventListener('input', () => { applyMoisture(+cohIn.value); cohOut.textContent = cohText(); supFull = 20; try { localStorage.setItem('ameisenfarm-moisture', moisture); } catch (e) {} });
 stepsIn.addEventListener('input', () => { gpuSteps = +stepsIn.value; stepsOut.textContent = gpuSteps; try { localStorage.setItem('ameisenfarm-gpu-steps', gpuSteps); } catch (e) {} });
 function applyDev() {
   const mm = +voxSel.value, mode = simSel.value;
@@ -2131,7 +2145,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {get conN() { return conN; }, consolidate, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, pherH, pherB, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyCohesion, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {get conN() { return conN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, pherH, pherB, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
