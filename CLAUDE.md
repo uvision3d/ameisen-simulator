@@ -60,10 +60,12 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
   - Felder auf ~1-mm-Raster:
     - Grabpheromon D (τ 1000 s), Spur T (Halbwertszeit 47 min, τ 4070 s, Beckers 1993)
   - Spur und Rekrutierung (Lasius niger):
-    - Am Futter merkt sich die Sammlerin den Ort (`a.mem`, 1 Tag) und legt auf dem Heimweg Spur pro mm: eigene Neigung `a.lay` (lognormal) × Koloniehunger × Restmenge (`foundFood`, `a.layQ`). Auf starker Spur legt sie weniger (Czaczkes 2013). Eine weggetragene Fliege bekommt keine Spur.
-    - Im Nest regt sie bei Kontakten Nestgenossinnen an (`recruit`, bis 5 min nach dem Abladen): ältere eher (> 40 Tage p 0,5, > 25 Tage 0,25, sonst 0,06), mal Koloniehunger. Rekrutierte werden Sammlerinnen und folgen der Spur (`COL.recruited`).
-    - Folgen: Anziehung T²/(T²+9) (Deneubourg 1990), Richtung über das Futterwegfeld `pherF`, gültig solange die Spur lebt (`fGet`/`tGet`). Spur verloren → 30 s Schleife zurück zur letzten Spurstelle. Ohne Spur zurück zur gemerkten Quelle, ist sie leer, wird sie vergessen.
-    - Nach jedem Ausflug 1–15 min Pause im Nest (`tripDone`).
+    - Am Futter merkt sich die Sammlerin den Ort (`a.mem`, 1 Tag, zählt Besuche `n`) und legt auf dem Heimweg Spur pro mm: eigene Neigung `a.lay` (lognormal) × Koloniehunger × Restmenge × Kropffüllung (`foundFood`, `a.layQ`; Beckers 1993, Mailleux 2000). Gelegt wird nur draußen und bis 10 mm hinter dem Eingang; erfahrene Sammlerinnen legen draußen auch auf dem Hinweg 30 %. Auf starker Spur weniger (Ersatz für den Gedränge-Effekt, Czaczkes 2013). Eine weggetragene Fliege bekommt keine Spur. Heimweg mit Futter fast gerade (Pfadintegration).
+    - Im Nest regt sie bei Kontakten Nestgenossinnen an (`recruit`, bis 5 min nach dem Abladen, höchstens 2 pro Ausflug): > 40 Tage p 0,2, > 25 Tage 0,08, sonst 0,01, mal Koloniehunger; Ammen an der Brut nicht (Modellannahme). Rekrutierte ohne Fund kehren nach 3–5 min draußen heim.
+    - Folgen: Anziehung T²/(T²+9) (Deneubourg 1990), Richtung über das Futterwegfeld `pherF`, gültig solange die Spur lebt (`fGet`/`tGet`). Pro cm verliert sie die Spur mit ~15 % kurz (Erkunden). Spur verloren → 30 s Schleife zurück zur letzten Spurstelle. Erfahrung (Besuche) verschiebt das Gewicht von der Spur zum Ortsgedächtnis (Grüter 2011).
+    - Leere Quelle (Gedächtnisort oder Spurende ohne Futter): 1–3 min suchen, dann heim, Innendienst, 30 min die Spur ignorieren (`ignoreT`).
+    - Nach jedem Ausflug kurze Pause im Nest, 30–300 s × (1,5 − Hunger) (`tripDone`).
+    - Sättigung: Trophallaxis und Königinfütterung zählen den Kropfinhalt mit, satte Tiere lehnen ab. Ist die Kolonie satt, bleibt Futter liegen und volle Sammlerinnen warten im Nest.
     - Ansicht zeigt nur frische oder verstärkte Signale (Werte unter 30 % der Sättigung ausgeblendet)
     - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
     - Alarm A

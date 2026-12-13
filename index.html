@@ -1100,7 +1100,7 @@ function newAnt(p, o) {
   const a = Object.assign({x: p.x, y: p.y, z: p.z, h: new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(), state: 'go', task: 'idle', wait: Math.random(), t: simNow,
     carry: 0, load: null, crop: 0, res: rnd(8, BIO.resMax), age: rnd(10, 120), born: simNow, life: rnd(...BIO.life), target: -1,
     home: {x: entrance.x | 0, y: VYS + 1, z: entrance.z | 0}, exit: null, homeTries: 0, lostUntil: 0, pc: 0, pp: null, odo: 0, odoB: 1e9, odoF: 1e9, fromFood: false, dropDist: 0, since: 0, taskSince: simNow,
-    nextMeet: 0, pellets: 0, lay: Math.exp(0.5 * (Math.random() + Math.random() + Math.random() - 1.5)), layQ: 0, mem: null, lastT: null, recruitUntil: 0, tripDone: false, dk: Math.random() < 0.3 ? 0.5 : 2, fed: 0, dead: false, deadAt: 0, mesh: null, path: null}, o); // dk: ~30 % of the workers do ~70 % of the digging (Aguilar et al. 2018)
+    nextMeet: 0, pellets: 0, lay: Math.exp(0.5 * (Math.random() + Math.random() + Math.random() - 1.5)), layQ: 0, mem: null, lastT: null, recruitUntil: 0, tripDone: false, recruitN: 0, recr: false, giveUp: 0, emptyAt: 0, ignoreT: 0, offT: 0, dk: Math.random() < 0.3 ? 0.5 : 2, fed: 0, dead: false, deadAt: 0, mesh: null, path: null}, o); // dk: ~30 % of the workers do ~70 % of the digging (Aguilar et al. 2018)
   ants.push(a); return a;
 }
 function spawnAnt(p) { // a worker at the given spot, or on the surface next to the entrance
@@ -1368,7 +1368,10 @@ function antMove(a, o) {
   a.x += best[0]; a.y += best[1]; a.z += best[2];
   a.h.multiplyScalar(0.5).add(_v.set(best[4], best[5], best[6])).normalize();
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
-  if (a.fromFood && a.layQ > 0) { const T = tGet(hi); pAdd(pherT, pherTt, hi, ANT.tauT, st * a.layQ / (1 + T / 6)); } // recruitment trail, laid on the way home from food (Beckers et al. 1992); per mm, less on a strong trail (Czaczkes et al. 2013)
+  if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
+    const q = a.fromFood ? 1 : nowOut && a.task === 'forage' && a.mem && !a.crop ? 0.3 : 0; // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
+    if (q) { const T = tGet(hi); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ / (1 + T / 6)); } // per mm; less on a busy trail (model stand-in for the crowding effect, Czaczkes et al. 2013)
+  }
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
     if (mmDist(a, COL.brood) < 2) a.odoB = 0; else a.odoB = Math.min(a.odoB + st, pherB[hi]);
@@ -1389,9 +1392,11 @@ function antMove(a, o) {
 // propensity, the colony's hunger and what is left there (Beckers et al. 1993; Mailleux et al. 2000). A whole fly carried off leaves nothing to recruit to.
 function endTrip(a) { a.fromFood = false; a.tripDone = true; if (a.layQ > 0) a.recruitUntil = simNow + 300; } // she keeps stirring up nestmates for a while
 function foundFood(a, f, gone) {
-  a.mem = gone ? null : {x: f.x, y: f.y, z: f.z, at: simNow};
-  const left = gone ? 0 : Math.min(1, f.mg / 1.0);
-  a.layQ = a.lay * (0.3 + 0.7 * Math.min(1, COL.stim.forage + 0.2)) * left;
+  const same = a.mem && mmDist(a.mem, f) < 3;
+  a.mem = gone ? null : {x: f.x, y: f.y, z: f.z, at: simNow, n: same ? a.mem.n + 1 : 1};
+  const left = gone ? 0 : Math.min(1, f.mg / 1.0), full = f.type === 'sugar' ? Math.min(1, a.crop / BIO.crop) : 1; // a crop not filled: less trail (Mailleux et al. 2000)
+  a.layQ = a.lay * (0.3 + 0.7 * Math.min(1, COL.stim.forage + 0.2)) * left * full;
+  a.recruitN = 0; a.recr = false; a.giveUp = 0; a.emptyAt = 0;
 }
 function goHome(a, o) {
   if (Math.hypot(a.x - a.home.x, a.z - a.home.z) * voxMM < 2.5 && Math.abs(a.y - a.home.y) * voxMM < 3) {
@@ -1401,7 +1406,7 @@ function goHome(a, o) {
       if (!a.carry) { const t = pickDigCell(a, 'open'); if (t >= 0) { a.task = 'dig'; a.since = simNow; a.target = t; a.state = 'dig'; return digTime(); } }
     }
   } else a.homeTries = 0;
-  return antMove(a, Object.assign({to: a.home, toW: 2, field: i => pherH[i]}, o));
+  return antMove(a, Object.assign({to: a.home, toW: a.fromFood ? 2.5 : 2, field: i => pherH[i], noise: a.fromFood ? 0.8 : undefined}, o)); // with food: nearly straight (path integration)
 }
 // task allocation: response thresholds that shift with age (young: brood care, middle: building, old: foraging)
 function chooseTask(a) {
@@ -1452,11 +1457,12 @@ function colonyStimuli() {
 // in-nest recruitment: a forager back from food excites the nestmates she touches; they leave and follow her trail
 // (Lasius niger mass recruitment: trail plus stimulation in the nest, Beckers et al. 1989/1992). Older workers respond more readily.
 function recruit(r, b) {
-  if (!(r.fromFood || simNow < r.recruitUntil) || r.layQ <= 0 || b.queen || b.load || b.carry || b.task === 'forage' || b.task === 'undertake') return;
-  if (outside(r.x, r.y, r.z)) return;
-  const age = b.age + (simNow - b.born) / DAY, p = (age > 40 ? 0.5 : age > 25 ? 0.25 : 0.06) * Math.min(1, 0.3 + COL.stim.forage) * Math.min(1, r.layQ);
+  if (!(r.fromFood || simNow < r.recruitUntil) || r.layQ <= 0 || (r.recruitN || 0) >= 2 || b.queen || b.load || b.carry || b.task === 'forage' || b.task === 'undertake' || simNow < (b.ignoreT || 0)) return;
+  if (outside(r.x, r.y, r.z) || b.task === 'nurse' && COL.brood && mmDist(b, COL.brood) < 5) return;
+  const age = b.age + (simNow - b.born) / DAY, p = (age > 40 ? 0.2 : age > 25 ? 0.08 : 0.01) * Math.min(1, 0.3 + COL.stim.forage) * Math.min(1, r.layQ); // model assumption; the trail does most of the amplifying
   if (Math.random() >= p) return;
-  dropClaim(b); b.retinue = 0; b.task = 'forage'; b.taskSince = simNow; b.since = simNow; b.exit = null; b.mem = null; b.lastT = null; b.state = 'go'; COL.recruited = (COL.recruited || 0) + 1;
+  r.recruitN = (r.recruitN || 0) + 1;
+  dropClaim(b); b.retinue = 0; b.task = 'forage'; b.taskSince = simNow; b.since = simNow; b.exit = null; b.mem = null; b.lastT = null; b.recr = true; b.giveUp = 0; b.state = 'go'; COL.recruited = (COL.recruited || 0) + 1;
 }
 function meet(a) { // antennation, trophallaxis, finding the dead
   if (simNow < a.nextMeet) return 0;
@@ -1471,11 +1477,11 @@ function meet(a) { // antennation, trophallaxis, finding the dead
     if (b.state !== 'go' && b.state !== 'rest') continue;
     a.nextMeet = b.nextMeet = simNow + rnd(15, 40);
     recruit(a, b); recruit(b, a);
-    const need = c => (c.queen ? BIO.queenResMax : BIO.resMax) - c.res;
+    const need = c => (c.queen ? BIO.queenResMax : BIO.resMax) - c.res - c.crop * BIO.mgDays; // what she still has in her crop counts: a sated ant refuses
     const donor = a.crop > 0.03 && need(b) > 4 ? a : b.crop > 0.03 && need(a) > 4 ? b : null;
     if (donor) { // mouth-to-mouth feeding from the social stomach
-      const rec = donor === a ? b : a, mg = Math.min(donor.crop * 0.5, need(rec) / BIO.mgDays + 0.02), dur = rnd(20, 60);
-      donor.crop -= mg; rec.crop += mg; a.state = b.state = 'troph'; b.wait = dur; return dur;
+      const rec = donor === a ? b : a, mg = Math.min(donor.crop * 0.5, need(rec) / BIO.mgDays, BIO.crop - rec.crop), dur = rnd(20, 60);
+      if (mg > 0.005) { donor.crop -= mg; rec.crop += mg; a.state = b.state = 'troph'; b.wait = dur; return dur; }
     }
     const dur = rnd(0.5, 1.5); a.state = b.state = 'antenna'; b.wait = Math.max(b.wait, dur); return dur;
   }
@@ -1528,7 +1534,7 @@ function actWorker(a) {
         if (a.crop > 0.01) { a.crop -= 0.01; L.lastFed = simNow; } // sugar from the crop keeps a larva alive, only protein makes it grow
       }
       a.state = 'go'; return 0.5; }
-    case 'feedQ': { const q = COL.queen, mg = Math.min(a.crop, (BIO.queenResMax - q.res) / BIO.mgDays); a.crop -= mg; q.crop += mg; a.state = 'go'; return 0.5; }
+    case 'feedQ': { const q = COL.queen, mg = Math.max(0, Math.min(a.crop, (BIO.queenResMax - q.res) / BIO.mgDays - q.crop)); /* what is already in her crop counts */ a.crop -= mg; q.crop += mg; a.state = 'go'; return 0.5; }
     case 'pickBrood': { const b = a.target; if (b && !b.carried && brood.includes(b) && cheb(a, b) <= 2) { b.carried = a; a.load = {kind: 'brood', ref: b}; } if (b) b.claimed = null; a.claim = null; a.state = 'go'; return 0.3; }
     case 'putBrood': { const b = a.load && a.load.ref, p = b && COL.brood ? broodSpot(a, b) : freeSpotNear(a, true); if (b && p) { Object.assign(b, p); b.carried = null; a.load = null; } a.state = 'go'; return 0.3; }
     case 'help': { const b = a.target; if (b && brood.includes(b) && b.kind === 'pupa' && simNow - b.stage >= BIO.pupa * DAY) eclose(b); a.state = 'go'; return 0.3; }
@@ -1551,7 +1557,7 @@ function actWorker(a) {
   if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage') chooseTask(a);
   // a full crop: share it out in the nest
   if (a.crop > 0.05 && !a.load && (a.task === 'forage' || a.task === 'nurse')) {
-    if (under && COL.settled && mmDist(a, COL.brood) < 4 && COL.queen && !COL.queen.dead && COL.queen.res < BIO.queenResMax * 0.8) {
+    if (under && COL.settled && mmDist(a, COL.brood) < 4 && COL.queen && !COL.queen.dead && COL.queen.res + COL.queen.crop * BIO.mgDays < BIO.queenResMax * 0.8) {
       if (cheb(a, COL.queen) <= 2) { a.state = 'feedQ'; return rnd(20, 60); }
       return antMove(a, {to: COL.queen, toW: 2});
     }
@@ -1576,21 +1582,30 @@ function actWorker(a) {
       }
       if (a.crop > 0.05) { if (a.fromFood) { COL.inSug += a.crop; endTrip(a); } return antMove(a, {}); }
       if (a.fromFood) endTrip(a);
-      if (a.tripDone && under) { a.tripDone = false; a.state = 'rest'; return rnd(60, 900); } // a pause between trips (1-15 min)
+      if (a.tripDone && under) { a.tripDone = false; a.state = 'rest'; return rnd(30, 300) * (1.5 - Math.min(1, COL.stim.forage)); } // a short pause between trips (~1-5 min)
       if (under) return antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4});
-      if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.since = simNow; }
-      if (simNow - a.since > 20 * 60) { a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // give up, go home
+      if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.since = simNow; a.emptyAt = 0; if (a.recr) a.giveUp = simNow + rnd(180, 300); }
+      if (simNow - a.since > 20 * 60 || a.giveUp && simNow > a.giveUp) { a.recr = false; a.giveUp = 0; a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // give up, go home
       let near = null, nd = 1e9; // food within reach of the antennae
       for (const f of food) if (!f.inside && !f.carried && !f.refuse && f.mg > 0.01) { const d = mmDist(f, a); if (d < nd) { nd = d; near = f; } }
       // honey is drunk; a small whole insect (a fruit fly, <= 2 mg) is carried home in one piece, larger prey is cut up
       if (near && nd < 1.6) { a.target = near; a.state = near.type === 'sugar' ? 'drink' : near.whole && near.mg <= 2 ? 'grab' : 'cut'; return near.type === 'sugar' ? rnd(30, 90) : a.state === 'grab' ? rnd(10, 30) : rnd(20, 60); }
       if (near && nd < BIO.sense) return antMove(a, {to: near, toW: 3});
-      const ci = pIdx(a.x, a.y, a.z), T = tGet(ci);
-      if (a.mem && (mmDist(a, a.mem) < 2 || simNow - a.mem.at > DAY)) a.mem = null; // the remembered place is empty or forgotten
-      if (T > 0.5 && fGet(ci) < 1e8) { a.lastT = {x: a.x, y: a.y, z: a.z, t: simNow}; return antMove(a, {field: fGet, trail: 2, noise: 1.2, to: a.mem, toW: 0.6}); } // on the trail
-      if (a.lastT && simNow - a.lastT.t < 30) return antMove(a, {to: a.lastT, toW: 1.2, trail: 2, noise: 2.6}); // lost the trail: loop back to find it (Lasius niger U-turns)
-      if (a.mem) return antMove(a, {to: a.mem, toW: 1.4, field: fGet, trail: 1}); // back to the remembered source
-      return antMove(a, {field: fGet, trail: 1, noise: 1.8});
+      const ci = pIdx(a.x, a.y, a.z), useT = simNow > (a.ignoreT || 0) && simNow > (a.offT || 0), T = useT ? tGet(ci) : 0, fH = useT ? fGet(ci) : 1e9;
+      if (a.mem && simNow - a.mem.at > DAY) a.mem = null; // forgotten
+      if (a.mem && mmDist(a, a.mem) < 2 || fH * PSZ * voxMM < 2.5) { // at the source (remembered or the end of the trail) and nothing there
+        if (!a.emptyAt) a.emptyAt = simNow + rnd(60, 180);
+        else if (simNow > a.emptyAt) { a.mem = null; a.emptyAt = 0; a.ignoreT = simNow + 30 * 60; a.recr = false; a.giveUp = 0; a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // gives up: home, and the stale trail no longer draws her out
+        return antMove(a, {noise: 2.6, trail: 1}); // searching around the empty spot
+      }
+      if (T > 0.5 && fH < 1e8) {
+        if (Math.random() < 0.015 * voxMM) a.offT = simNow + rnd(3, 10); // losing the trail now and then (~15 % per cm): exploration, shortcuts
+        const n = a.mem ? Math.min(4, a.mem.n) : 0; // experience: route memory wins over the trail (Grüter et al. 2011)
+        a.lastT = {x: a.x, y: a.y, z: a.z, t: simNow}; return antMove(a, {field: fGet, trail: 2 / (1 + 0.3 * n), noise: 1.2, to: a.mem, toW: 0.6 + 0.4 * n}); // on the trail
+      }
+      if (useT && a.lastT && simNow - a.lastT.t < 30) return antMove(a, {to: a.lastT, toW: 1.2, trail: 2, noise: 2.6}); // lost the trail: loop back to find it (Lasius niger U-turns)
+      if (a.mem) return antMove(a, {to: a.mem, toW: 1.4, field: useT ? fGet : null, trail: useT ? 1 : 0.01}); // back to the remembered source
+      return antMove(a, {field: useT ? fGet : null, trail: useT ? 1 : 0.01, noise: 1.8});
     }
     case 'nurse': {
       if (!COL.brood) { // no nest site yet: keep the brood together and guard it
