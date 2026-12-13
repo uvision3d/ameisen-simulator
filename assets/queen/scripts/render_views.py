@@ -167,7 +167,7 @@ def render_view(cam, view, fname):
         t = rig.matrix_world @ pb.tail
         cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
-        look_at(cam, t + Vector((-0.7 * mm, -1.0 * mm, 0.25 * mm)), t)
+        look_at(cam, t + Vector((-0.42 * mm, -0.55 * mm, 0.05 * mm)), t - Vector((0, 0, 0.05 * mm)))
     elif view == 'tip':
         cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)

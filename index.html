@@ -1042,7 +1042,7 @@ addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.02
 // - grooming pauses and resting phases; a buried ant digs itself free
 // Time can run faster than real time (Zeitraffer); sand physics stays real-time.
 const ANT = {speed: 10, speedLoaded: 7, underground: 0.75, body: 1.1, reach: 2.5, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
-  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35, tauM: 3 * 86400}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35, tauM: 5 * 86400}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
 const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
 const pherS = new Float32Array(PX * PY * PZ), pherSt = new Float32Array(PX * PY * PZ); // cement pheromone of freshly dropped pellets (Khuong et al. 2016, τ ~ 1000 s)
 const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
@@ -1394,7 +1394,7 @@ function antMove(a, o) {
   if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
   if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
     const q = a.fromFood ? 1 : nowOut && a.task === 'forage' && a.mem && !a.crop ? 0.3 : 0; // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
-    if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 1)) / (1 + T / 6)); } // less trail on unmarked ground (Devigne et al. 2004) // per mm; less on a busy trail (model stand-in for the crowding effect, Czaczkes et al. 2013)
+    if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 5)) / (1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less on a busy trail (model stand-in for the crowding effect, Czaczkes et al. 2013)
   }
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
@@ -1648,6 +1648,7 @@ function actWorker(a) {
       }
       if (useT && a.lastT && simNow - a.lastT.t < 30) return antMove(a, {to: a.lastT, toW: 1.2, trail: 2, noise: 2.6}); // lost the trail: loop back to find it (Lasius niger U-turns)
       if (a.mem) return antMove(a, {to: a.mem, toW: 1.4, field: useT ? fGet : null, trail: useT ? 1 : 0.01}); // back to the remembered source
+      { const M = pGet(pherM, pherMt, ci, ANT.tauM); if (Math.random() < 0.02 * voxMM / (1 + M)) a.h.negate(); } // scouts turn back more often on little-marked ground: the known area grows step by step (Devigne et al. 2004)
       return antMove(a, {field: useT ? fGet : null, trail: useT ? 1 : 0.01, noise: 1.8});
     }
     case 'nurse': {
@@ -2538,7 +2539,7 @@ function pherViewUpdate(now) {
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
     if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / (ANT.tauF / 4)));
     if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, ANT.tauA) * 1.5));
-    if (on('M') && pherM[i]) add(PH.M, sat(pGet(pherM, pherMt, i, ANT.tauM) * 0.5));
+    if (on('M') && pherM[i]) add(PH.M, sat(pGet(pherM, pherMt, i, ANT.tauM) * 0.2));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
     if (on('B') && pherB[i] < 1e8) add(PH.B, 0.15 + 0.5 * Math.exp(-pherB[i] / 60));
     if (!a) continue;

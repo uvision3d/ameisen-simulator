@@ -49,14 +49,20 @@
    [
     "basitarsus_L1",
     "tarsomere2_L1",
-    0.0124,
-    52
+    0.0123,
+    25
    ],
    [
     "neck",
     "head_capsule",
     0.0055,
     20
+   ],
+   [
+    "coxa_L1",
+    "trochanter_L1",
+    0.005,
+    70
    ],
    [
     "femur_R3",
@@ -69,12 +75,6 @@
     "tibia_R2",
     0.004,
     20
-   ],
-   [
-    "coxa_L1",
-    "trochanter_L1",
-    0.003,
-    44
    ]
   ],
   "groom": {
@@ -101,7 +101,7 @@
     "torulus_L",
     "radicle_L",
     0.0028,
-    4
+    5
    ],
    [
     "neck",
@@ -112,26 +112,26 @@
    [
     "scape_L",
     "flagellomere1_L",
-    0.0023,
-    68
+    0.0022,
+    140
    ],
    [
     "femur_R3",
     "tibia_R3",
     0.002,
-    36
+    35
    ],
    [
     "torulus_R",
     "radicle_R",
-    0.0018,
-    132
+    0.0017,
+    130
    ],
    [
     "head_capsule",
     "radicle_R",
     0.0016,
-    136
+    135
    ]
   ],
   "idle": {
@@ -150,37 +150,37 @@
     "petiole_stalk",
     "gaster",
     0.0076,
-    36
+    40
    ],
    [
     "torulus_L",
     "radicle_L",
-    0.0022,
-    8
+    0.0021,
+    10
    ],
    [
     "torulus_R",
     "radicle_R",
     0.0019,
-    104
+    105
    ],
    [
     "scape_L",
     "flagellomere1_L",
     0.0011,
-    52
+    115
    ],
    [
     "head_capsule",
     "radicle_R",
     0.0008,
-    112
+    110
    ],
    [
     "head_capsule",
     "radicle_L",
     0.0008,
-    8
+    10
    ]
   ],
   "lay": {
@@ -198,8 +198,8 @@
    [
     "femur_R3",
     "tibia_R3",
-    0.0243,
-    8
+    0.0271,
+    5
    ],
    [
     "femur_L3",
@@ -210,8 +210,8 @@
    [
     "tibia_L1",
     "basitarsus_L1",
-    0.02,
-    8
+    0.0206,
+    10
    ],
    [
     "coxa_L3",
@@ -228,8 +228,8 @@
    [
     "coxa_R3",
     "trochanter_R3",
-    0.017,
-    8
+    0.0172,
+    5
    ]
   ],
   "walk": {

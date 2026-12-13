@@ -14,14 +14,14 @@
   "head_length_mm": 1.609,
   "mesosoma_length_mm": 3.16,
   "mesosoma_width_mm": 1.727,
-  "mesosoma_height_mm": 1.783,
+  "mesosoma_height_mm": 1.779,
   "gaster_length_mm": 3.734,
   "gaster_width_mm": 3.0,
   "gaster_height_mm": 2.28,
   "total_length_mandible_to_gaster_mm": 8.934,
   "overall_bbox_mm": [
    -4.21,
-   -6.45,
+   -6.68,
    0.0,
    4.21,
    4.66,
@@ -31,11 +31,11 @@
   "min_z_gaster": 0.37,
   "min_z_mesosoma": 0.756,
   "min_z_head_capsule": 0.843,
-  "min_z_flagellomere": 0.159,
+  "min_z_flagellomere": 0.394,
   "centre_of_mass_mm": [
    -0.0,
-   1.296,
-   1.441
+   1.294,
+   1.442
   ]
  }
 }
