@@ -1041,7 +1041,7 @@ addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.02
 // - grooming pauses and resting phases; a buried ant digs itself free
 // Time can run faster than real time (Zeitraffer); sand physics stays real-time.
 const ANT = {speed: 10, speedLoaded: 7, underground: 0.75, body: 1.1, reach: 2.5, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
-  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
 const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
 const pherS = new Float32Array(PX * PY * PZ), pherSt = new Float32Array(PX * PY * PZ); // cement pheromone of freshly dropped pellets (Khuong et al. 2016, τ ~ 1000 s)
 const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
@@ -1331,18 +1331,21 @@ function placeGrain(a) {
   a.carry = 0; return true;
 }
 // after a collapse the learned ways through that spot are wrong: forget them there (2 mm margin) so they are learned anew
-// alarm pheromone is volatile: a puff spreads a few mm around the source (active space, Bossert & Wilson 1963; radius scaled down for Lasius)
+// alarm pheromone is volatile: a puff spreads a few mm around the source and fades in ~35 s (active space, Bossert & Wilson 1963; radius scaled down for Lasius)
 function alarmPuff(p, q) {
   const r = 5, R = Math.ceil(r / (PSZ * voxMM)), cx = (p.x / PSZ) | 0, cy = (p.y / PSZ) | 0, cz = (p.z / PSZ) | 0, c = PSZ * voxMM;
   for (let z = Math.max(0, cz - R); z <= Math.min(PZ - 1, cz + R); z++) for (let y = Math.max(0, cy - R); y <= Math.min(PY - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(PX - 1, cx + R); x++) {
     const d2 = ((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2) * c * c; if (d2 > r * r) continue;
-    pAdd(pherA, pherAt, x + y * PX + z * PX * PY, 60, q * Math.exp(-d2 / (r * r / 3)));
+    const vx = Math.min(VX - 1, x * PSZ + (PSZ >> 1)), vy = Math.min(VY - 1, y * PSZ + (PSZ >> 1)), vz = Math.min(VZ - 1, z * PSZ + (PSZ >> 1)), damp = vox[vx + vy * VX + vz * SXY] ? 0.25 : 1; // spreads poorly through sand
+    pAdd(pherA, pherAt, x + y * PX + z * PX * PY, ANT.tauA, damp * q * Math.exp(-d2 / (r * r / 3)));
   }
+  COL.lastAlarm = {x: p.x, y: p.y, z: p.z, t: simNow};
 }
+const trapped = v => { const i = v.x + v.y * VX + v.z * SXY; if (vox[i] || obj[i]) return true; for (const n of N26) if (antFree(v.x + n[0], v.y + n[1], v.z + n[2]) && passable(v.x, v.y, v.z, n[0], n[1], n[2])) return false; return true; };
 function routeForget(b) {
   const m = Math.ceil(2 / voxMM), q = v => Math.max(0, (v / PSZ) | 0);
   const x0 = q(b[0] - m), y0 = q(b[1] - m), z0 = q(b[2] - m), x1 = Math.min(PX - 1, q(b[3] + m)), y1 = Math.min(PY - 1, q(b[4] + m)), z1 = Math.min(PZ - 1, q(b[5] + m));
-  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; }
+  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; pherT[i] = pherD[i] = 0; }
   COL.routeForgot = (COL.routeForgot || 0) + 1;
 }
 onCrumble = routeForget;
@@ -1353,7 +1356,7 @@ function takeGrain(a, i) {
 }
 // one step over the surface; o holds the goal: route fields (descend), up/down bias, a point to go to or away from
 function antMove(a, o) {
-  const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD), aC = o.alarmTo ? pGet(pherA, pherAt, ci, 60) : 0;
+  const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD), aC = o.alarmTo ? pGet(pherA, pherAt, ci, ANT.tauA) : 0;
   if (++a.pc % 60 === 0) { // progress check
     if (a.pp && (o.to || o.field) && Math.hypot(a.x - a.pp.x, a.y - a.pp.y, a.z - a.pp.z) * voxMM < 1.5 && simNow > a.lostUntil) a.lostUntil = simNow + rnd(15, 45);
     a.pp = {x: a.x, y: a.y, z: a.z};
@@ -1373,8 +1376,8 @@ function antMove(a, o) {
     if (o.to) { const tx = o.to.x - a.x, ty = o.to.y - a.y, tz = o.to.z - a.z, tl = Math.hypot(tx, ty, tz) || 1; s += (o.toW || 1.3) * (dx * tx + dy * ty + dz * tz) / tl; }
     if (o.away) { const ex = x - o.away.x, ez = z - o.away.z, el = Math.hypot(ex, ez) || 1; s += 0.9 * (dx * ex + dz * ez) / el; }
     if (o.dig) s += 1.2 * Math.tanh((pGet(pherD, pherDt, pi, ANT.tauD) - dC) * 0.5);
-    if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, 60) * 0.5); // run from the source of alarm
-    if (o.alarmTo) s += 1.4 * Math.tanh((pGet(pherA, pherAt, pi, 60) - aC) * 1.5); // go toward it
+    if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, ANT.tauA) * 0.5); // run from the source of alarm
+    if (o.alarmTo) s += (o.alarmW || 1.4) * Math.tanh((pGet(pherA, pherAt, pi, ANT.tauA) - aC) * 1.5); // go toward it
     if (s > bs) { bs = s; best = n; }
   }
   if (!best) { a.h.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); return 0.2; }
@@ -1563,15 +1566,16 @@ function actWorker(a) {
       else if (L && L.kind === 'refuse') { const p = freeSpotNear(a, true) || a; Object.assign(L.ref, {x: p.x, y: p.y, z: p.z}); L.ref.carried = null; L.ref.inside = false; L.ref.refuse = true; L.ref.age = 0; }
       a.state = 'go'; if (a.task === 'undertake') a.task = 'idle'; return 0.3; }
     case 'alarm': { // alarm (Lasius: low concentration attracts, high excites; Wilson & Regnier 1971): nurses take the brood to safety, others come and dig the buried one out
-      const A = pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60);
+      const A = pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA);
       if (simNow >= a.calmAt || A < 0.15) { a.state = 'go'; a.calmAt = simNow; return 0.1; }
-      if (a.task === 'nurse' && COL.brood) { // evacuation: brood away from the trouble
-        if (a.load && a.load.kind === 'brood') return antMove(a, {alarm: true, noise: 1.5});
-        if (!a.load && !a.carry) { const b = brood.find(b => !b.carried && cheb(a, b) <= 2 && pGet(pherA, pherAt, pIdx(b.x, b.y, b.z), 60) > 0.3); if (b) { b.carried = a; a.load = {kind: 'brood', ref: b}; return 0.5; } }
+      const near = COL.brood && COL.lastAlarm && mmDist(COL.lastAlarm, COL.brood) <= 10;
+      if (a.task === 'nurse' && near) { // evacuation (Hölldobler & Wilson 1990): brood away from trouble close to the brood pile, deeper, never out
+        if (a.load && a.load.kind === 'brood') return antMove(a, {alarm: true, down: 0.6, noise: 1.5});
+        if (!a.load && !a.carry) { const b = brood.find(b => !b.carried && cheb(a, b) <= 2 && pGet(pherA, pherAt, pIdx(b.x, b.y, b.z), ANT.tauA) > 0.3); if (b) { b.carried = a; a.load = {kind: 'brood', ref: b}; return 0.5; } }
         return antMove(a, {alarm: true, noise: 2});
       }
       if (!a.carry && !a.load) { // rescue: a buried nestmate within reach -> bite away the sand next to her
-        const v = ants.find(v => v !== a && !v.dead && simNow - (v.buriedAt || -1e9) < 120 && mmDist(a, v) < 3);
+        const v = ants.find(v => v !== a && !v.dead && simNow - (v.buriedAt || -1e9) < 120 && mmDist(a, v) < 3 && trapped(v)); // only while she is really stuck
         if (v) {
           let best = -1, bd = 1e9;
           for (const n of N26) { const x = v.x + n[0], y = v.y + n[1], z = v.z + n[2]; if (!vin(x, y, z) || cheb(a, {x, y, z}) > 1) continue; const j = x + y * VX + z * SXY; if (vox[j] && !obj[j] && n[3] < bd) { bd = n[3]; best = j; } }
@@ -1579,11 +1583,11 @@ function actWorker(a) {
           return antMove(a, {to: v, toW: 2.5, noise: 1});
         }
       }
-      return antMove(a, A > 3 ? {alarm: true, noise: 2.5} : {alarmTo: true, noise: 1.8}); // high: agitated, low: approach
+      return antMove(a, A > 3 ? {alarmTo: true, alarmW: 0.5, noise: 3} : {alarmTo: true, noise: 1.8}); // aggressive alarm (Wilson & Regnier 1971): low attracts, high: excited circling at the spot, no flight
     }
     case 'rest': case 'groom': case 'groomQ': case 'antenna': case 'troph': a.state = 'go'; break;
   }
-  if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60) > 0.3 && a.task !== 'undertake' && !a.queen && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + rnd(60, 180); return 0.1; }
+  if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA) > 0.3 && a.task !== 'undertake' && !a.queen && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + rnd(60, 180); return 0.1; }
   const m = meet(a); if (m) return m;
   if (!a.load && !a.carry && under && (a.task === 'idle' || a.task === 'nurse' && Math.random() < 0.1)) for (const f of food) if (f.mouldy && !f.carried && !f.refuse && mmDist(a, f) <= 2.5) { // mouldy food goes to the refuse pile (older in-nest workers; nurses avoid waste, Hart & Ratnieks 2001)
     a.load = {kind: 'refuse', ref: f, mg: f.mg}; f.carried = a; dropClaim(a); a.task = 'undertake'; a.exit = null; a.state = 'go'; return 2;
@@ -2517,7 +2521,7 @@ function pherViewUpdate(now) {
     if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.25));
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
     if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / (ANT.tauF / 4)));
-    if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, 60) * 1.5));
+    if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, ANT.tauA) * 1.5));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
     if (on('B') && pherB[i] < 1e8) add(PH.B, 0.15 + 0.5 * Math.exp(-pherB[i] / 60));
     if (!a) continue;
