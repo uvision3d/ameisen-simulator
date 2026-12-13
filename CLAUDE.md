@@ -46,14 +46,24 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Alle 30 min Koloniezeit ein Messpunkt (`monSample`, höchstens 960, danach halbe Dichte): Arbeiterinnen, Brut, Nest gegen Ziel, Grabrate, Futtereintrag, Protein im Nest, Reserven, Eiablage, Todesfälle nach Ursache.
     - Alle 2 min Diagnose (`monDiagnose`): Probleme mit Gründen, z. B. Nestbau stockt (keine Gräberinnen / Sand zu trocken oder nass / Eingang verschüttet per Breitensuche / keine Grabstelle), Kolonie schrumpft, keine Eier (Königin unterernährt), Larven hungern (kein Protein), Arbeiterinnen hungern, Sammlerinnen erfolglos, Einstürze, Zeitraffer zu langsam.
     - Anzeige: Kacheln mit Wert und Verlaufslinie (Zeigen zeigt den Wert zu dieser Zeit). Das wichtigste Problem steht als Warnzeile (`#warn`) unter dem Hinweis.
-  - Werkzeug „Futter“: Honigwasser (2 mg Zucker), Fruchtfliege 1,2 mg, Grillenstück 3 mg. Wird immer auf die Oberfläche gelegt und mit gleichartigem Futter in der Nähe zusammengelegt. Zucker versickert/trocknet (τ 9 h), Beute verdirbt nach 36 h.
+  - Werkzeug „Futter“: Honigwasser (2 mg Zucker), Fruchtfliege 1,2 mg, Grillenstück 3 mg. Wird immer auf die Oberfläche gelegt. Honig und Grille werden mit gleichartigem Futter in der Nähe zusammengelegt, jede Fliege bleibt ein eigener Körper (`whole`). Zucker versickert/trocknet (τ 9 h), Beute verdirbt draußen nach 36 h.
+  - Beute: Ganze Insekten ≤ 2 mg trägt eine Sammlerin am Stück ein (`grab`, Last `prey` mit `ref`), größere werden in 0,2-mg-Stücke zerlegt (`cut`). Sammlerinnen legen Beute bei den Larven ab (`COL.zones.larva`). Protein im Nest schimmelt nach 36–48 h (`mouldy`), auch eine leergefressene Fliegenhülle (< 25 % der Masse). Schimmel wird nicht verfüttert, nicht mit frischem Futter zusammengelegt und von Ameisen im Innendienst (Ammen nur mit p 0,1) zum Abfallplatz getragen (Last `refuse`, danach `refuse` draußen).
+  - Brut nach Stadium (`broodZones`, `zoneOf`): Eier am Platz der Königin (junge Larven mit `fed` < 0,1 bleiben im Eihaufen), Larven ~5,5 mm daneben, Puppen in der nächsten ausgegrabenen (oberen) Kammer, sonst ~6 mm daneben. Die Zonen wachsen mit der Brutmenge (`zoneTol`: Eier 1,5 + 0,4·√n, sonst 2 + 0,8·√n mm). Ammen tragen Brut, die außerhalb ihrer Zone liegt, dorthin und legen sie neben gleichartige Brut (`broodSpot`). Im ersten Unterschlupf keine Sortierung. Ansprüche auf ein Brutstück (`claimed`) verfallen nach 15 min, bei Aufgabenwechsel oder Tod.
+  - Larvenfütterung: Protein lässt wachsen, ohne Protein hält Zucker aus dem Kropf die Larve am Leben (kein Wachstum). `lastFed` nur, wenn wirklich gefüttert wurde, `lastProt` nur bei Protein. Liegt Protein nicht neben der hungrigen Larve, holt die Amme ein Stück (bis 2 Portionen) vom Vorrat im 15-mm-Umkreis (`takeProt`). Ohne Protein über 16 Tage wird die Larve gefressen (Brutkannibalismus, Hölldobler & Wilson 1990).
+  - Gefolge der Königin: bis min(5, 2 + Arbeiterinnen/15) Ammen bleiben 10–30 min im 4-mm-Umkreis bei ihr und pflegen sie (`groomQ`).
+  - Hintergrund: Der Browser hält die Seite auf dem Handy im Hintergrund an. Beim Zurückkehren (`visibilitychange`) wird die verpasste Zeit × Zeitraffer im Schnelldurchlauf nachgeholt (`catchUp`, höchstens 2 Tage Koloniezeit, größeres Zeitbudget pro Bild, Anzeige mit Fortschritt und „Überspringen“). Nicht Nachgeholtes rückt die Uhr vor, damit sie die echte Zeit zeigt. Wird der Tab ganz geschlossen, ist der Zustand verloren (kein Speichern).
   - Zeitbudget: Das Ziel pro Frame (`advCap`) passt sich an das an, was zuletzt geschafft wurde, damit keine Ameise verhungert und die Kolonieuhr nicht stehen bleibt. Die Dauer von `colonyTick` wird vom Budget des nächsten Frames abgezogen.
   - Eingemauerte Ameise schiebt sich durch den Sand nach oben (Korn und Ameise tauschen den Platz, Masse bleibt).
   - Werkzeug „+ Ameise“: Tippen setzt eine Arbeiterin ab, in einen Tunnel vor der Scheibe oder auf die Oberfläche über der getippten Stelle (`dropAnt`).
   - Jede Ameise läuft auf eigener Uhr (`a.t`). Die Kolonieuhr folgt der langsamsten. Die Arbeit pro Frame ist zeitbegrenzt (5 ms Desktop / 3 ms Handy). `effScale` zeigt die erreichte Raffung.
   - Bewegung nur durch freie Zellen (`passable`, kein Diagonal-Durchschlüpfen). Abgebissen werden nur freiliegende Körner (`pickDigCell`).
   - Felder auf ~1-mm-Raster:
-    - Grabpheromon D (τ 1000 s), Spur T (τ ≈ 58 min; nur von Sammlerinnen gelegt, die mit Futter heimkehren)
+    - Grabpheromon D (τ 1000 s), Spur T (Halbwertszeit 47 min, τ 4070 s, Beckers 1993)
+  - Spur und Rekrutierung (Lasius niger):
+    - Am Futter merkt sich die Sammlerin den Ort (`a.mem`, 1 Tag) und legt auf dem Heimweg Spur pro mm: eigene Neigung `a.lay` (lognormal) × Koloniehunger × Restmenge (`foundFood`, `a.layQ`). Auf starker Spur legt sie weniger (Czaczkes 2013). Eine weggetragene Fliege bekommt keine Spur.
+    - Im Nest regt sie bei Kontakten Nestgenossinnen an (`recruit`, bis 5 min nach dem Abladen): ältere eher (> 40 Tage p 0,5, > 25 Tage 0,25, sonst 0,06), mal Koloniehunger. Rekrutierte werden Sammlerinnen und folgen der Spur (`COL.recruited`).
+    - Folgen: Anziehung T²/(T²+9) (Deneubourg 1990), Richtung über das Futterwegfeld `pherF`, gültig solange die Spur lebt (`fGet`/`tGet`). Spur verloren → 30 s Schleife zurück zur letzten Spurstelle. Ohne Spur zurück zur gemerkten Quelle, ist sie leer, wird sie vergessen.
+    - Nach jedem Ausflug 1–15 min Pause im Nest (`tripDone`).
     - Ansicht zeigt nur frische oder verstärkte Signale (Werte unter 30 % der Sättigung ausgeblendet)
     - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
     - Alarm A
@@ -78,7 +88,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 
 ## Nächster Schritt
 Ameise als Modell mit Körper (Dreifußgang-Animation). Offene Punkte der Experten:
-- Biologie: Brut nach Stadium sortieren, Umlagern nach Feuchte, Rekrutierung im Nest, Gefolge der Königin, Eiablage an Protein koppeln.
+- Biologie: Umlagern nach Feuchte, Rekrutierung im Nest, Eiablage an Protein koppeln.
 - Performance: InstancedMesh für Kolonie-Objekte, Zwischenspeicher in `antMove`, Raster statt O(n)-Suchen, `supSolveDirty` ins Zeitbudget, `queenField` speicherschonender.
 
 ## Hinweise
