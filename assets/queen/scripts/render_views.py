@@ -105,13 +105,13 @@ def render_view(cam, view, fname):
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.5)
         look_at(cam, (0, 0.05, 1.3 * mm), (0, 0, 1.3 * mm))
     elif view == 'side':
-        cd.type = 'ORTHO'; cd.ortho_scale = 11.5 * mm
+        cd.type = 'ORTHO'; cd.ortho_scale = 13.0 * mm
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.42)
-        look_at(cam, (0.05, -0.3 * mm, 1.6 * mm), (0, -0.3 * mm, 1.6 * mm))
+        look_at(cam, (0.05, -1.0 * mm, 1.9 * mm), (0, -1.0 * mm, 1.9 * mm))
     elif view == 'top':
-        cd.type = 'ORTHO'; cd.ortho_scale = 11.5 * mm
+        cd.type = 'ORTHO'; cd.ortho_scale = 12.5 * mm
         sc.render.resolution_x, sc.render.resolution_y = int(RES * 0.85), RES
-        look_at(cam, (0, -0.3 * mm, 0.05), (0, -0.3 * mm, 0), up=Vector((0, -1, 0)))
+        look_at(cam, (0, -0.8 * mm, 0.05), (0, -0.8 * mm, 0), up=Vector((0, -1, 0)))
     elif view == 'bottom':
         cd.type = 'ORTHO'; cd.ortho_scale = 11.5 * mm
         sc.render.resolution_x, sc.render.resolution_y = int(RES * 0.85), RES
@@ -161,9 +161,13 @@ def render_view(cam, view, fname):
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
         look_at(cam, (0.05, -3.5 * mm, 1.2 * mm), (0, -3.5 * mm, 1.2 * mm))
     elif view == 'strigil':
+        # fore tibia apex (tibia_L1 tail) seen from in front / inside / below
+        sc.frame_set(sc.frame_current)
+        pb = rig.pose.bones['tibia_L1']
+        t = rig.matrix_world @ pb.tail
         cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
-        look_at(cam, (0.6 * mm, -4.6 * mm, 0.9 * mm), (1.86 * mm, -3.3 * mm, 0.32 * mm))
+        look_at(cam, t + Vector((-0.7 * mm, -1.0 * mm, 0.25 * mm)), t)
     elif view == 'tip':
         cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
@@ -174,6 +178,13 @@ def render_view(cam, view, fname):
 
 
 cam = setup()
+_dis = [x for x in args.get('nomap', '').split(',') if x]
+if _dis and mesh:
+    _nt = mesh.active_material.node_tree
+    for _l in list(_nt.links):
+        _n = _l.from_node
+        if _n.type == 'TEX_IMAGE' and _n.image and any(k in _n.image.name for k in _dis):
+            _nt.links.remove(_l)
 anim = args.get('anim')
 if anim and rig:
     act = bpy.data.actions.get(anim)

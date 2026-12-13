@@ -79,8 +79,8 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <label for="cohin" style="margin-top:12px">Feuchte des Sandes: <output id="cohout"></output></label>
     <input type="range" id="cohin" min="0" max="100" step="1" style="width:100%">
     <label for="phersel" style="margin-top:12px">Pheromone anzeigen</label>
-    <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option></select>
-    <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span></p>
+    <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option><option value="M">Revier</option></select>
+    <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span><span style="--c:#ffd140">Revier</span></p>
     <dl id="devinfo"></dl>
     <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
     <h3>Kolonie-Monitor</h3>
@@ -105,6 +105,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <button id="shake" title="Schütteln"><svg viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 8l-1.5 2L4 12M20 8l1.5 2L20 12M4 14l-1.5 2L4 18M20 14l1.5 2L20 18"/></svg><span>Schütteln</span></button>
  <button id="xray" title="Sand halb durchsichtig" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 14l16-8M4 20l16-8" opacity=".5"/><circle cx="14" cy="15" r="1.6"/></svg><span>Durchsicht</span></button>
     <button id="follow" title="Ameise verfolgen" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="7.5"/></svg><span>Ameise</span></button>
+    <button id="center" title="Kamera auf das Terrarium zentrieren"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.2"/></svg><span>Zentrieren</span></button>
     <button id="reset" title="Neu befüllen"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v5h5"/></svg><span>Neu</span></button>
   </div>
 </nav>
@@ -1041,7 +1042,7 @@ addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.02
 // - grooming pauses and resting phases; a buried ant digs itself free
 // Time can run faster than real time (Zeitraffer); sand physics stays real-time.
 const ANT = {speed: 10, speedLoaded: 7, underground: 0.75, body: 1.1, reach: 2.5, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
-  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35, tauM: 3 * 86400}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
 const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
 const pherS = new Float32Array(PX * PY * PZ), pherSt = new Float32Array(PX * PY * PZ); // cement pheromone of freshly dropped pellets (Khuong et al. 2016, τ ~ 1000 s)
 const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
@@ -1080,6 +1081,7 @@ const pherB = new Float32Array(PX * PY * PZ).fill(1e9);                         
 const pherF = new Float32Array(PX * PY * PZ).fill(1e9), pherFt = new Float32Array(PX * PY * PZ); // food trail: distance to food (evaporates)
 const pherQ = new Float32Array(PX * PY * PZ).fill(1e9);                                // the queen's way to the deepest chamber
 const pherA = new Float32Array(PX * PY * PZ), pherAt = new Float32Array(PX * PY * PZ);   // alarm pheromone
+const pherM = new Float32Array(PX * PY * PZ), pherMt = new Float32Array(PX * PY * PZ);   // home-range marks: footprint hydrocarbons left outside (Devigne & Detrain 2002)
 const tGet = i => pGet(pherT, pherTt, i, ANT.tauT);
 const fGet = i => simNow - pherFt[i] < ANT.tauF || tGet(i) > 0.5 ? pherF[i] : 1e9; // the way to the food is known as long as its trail is alive
 const ants = [], brood = [], food = [];
@@ -1115,7 +1117,7 @@ function resetAnts() {
   clockStart = Date.now(); simNow = antClock = 0; catchUp = null; $('#catchup').hidden = true;
   for (const l of [ants, brood, food]) for (const o of l) if (o.mesh) { terr.remove(o.mesh); }
   ants.length = brood.length = food.length = 0;
-  for (const f of [pherD, pherT, pherA, pherS]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
+  for (const f of [pherD, pherT, pherA, pherS, pherM]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
   Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; monReset();
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(6 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
@@ -1389,9 +1391,10 @@ function antMove(a, o) {
   a.x += best[0]; a.y += best[1]; a.z += best[2];
   a.h.multiplyScalar(0.5).add(_v.set(best[4], best[5], best[6])).normalize();
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
+  if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
   if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
     const q = a.fromFood ? 1 : nowOut && a.task === 'forage' && a.mem && !a.crop ? 0.3 : 0; // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
-    if (q) { const T = tGet(hi); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ / (1 + T / 6)); } // per mm; less on a busy trail (model stand-in for the crowding effect, Czaczkes et al. 2013)
+    if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 1)) / (1 + T / 6)); } // less trail on unmarked ground (Devigne et al. 2004) // per mm; less on a busy trail (model stand-in for the crowding effect, Czaczkes et al. 2013)
   }
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
@@ -2471,6 +2474,19 @@ $('#follow').addEventListener('click', () => {
   else { $('#hint').textContent = hints[tool]; controls.minDistance = homeMin; const off = camera.position.clone().sub(controls.target).setLength(4.7); controls.target.copy(homeTarget); camera.position.copy(homeTarget).add(off); }
 });
 const _ft = new THREE.Vector3();
+// centre the camera on the terrarium: glide back to the starting view (stops following an ant)
+const homePos = camera.position.clone(); let camGlide = null;
+$('#center').addEventListener('click', () => {
+  if (followIdx >= 0) { followIdx = ants.length; $('#follow').click(); }
+  controls.minDistance = homeMin;
+  camGlide = {t0: performance.now(), p0: camera.position.clone(), q0: controls.target.clone()};
+});
+function camGlideUpdate(now) {
+  if (!camGlide) return;
+  const k = Math.min(1, (now - camGlide.t0) / 450), e = k * k * (3 - 2 * k); // smoothstep
+  controls.target.lerpVectors(camGlide.q0, homeTarget, e); camera.position.lerpVectors(camGlide.p0, homePos, e); controls.update();
+  if (k >= 1) camGlide = null;
+}
 const clockT = $('#clocktime'), clockR = $('#clockrun'); let clockShown = -1;
 function clockUpdate() { // simulated time of day and time elapsed in the terrarium (runs with the time-lapse)
   const sec = Math.floor(antClock); if (sec === clockShown) return; clockShown = sec;
@@ -2504,7 +2520,7 @@ const phMat = new THREE.ShaderMaterial({uniforms: {uSize: {value: 1}}, transpare
   vertexShader: 'attribute vec4 color; varying vec4 vC; uniform float uSize; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv; gl_PointSize = max(2.0, uSize/-mv.z); }',
   fragmentShader: 'varying vec4 vC; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d)*4.0; if(r > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a*(1.0 - r*r)*0.85); }'});
 const phPts = new THREE.Points(phGeo, phMat); phPts.frustumCulled = false; phPts.renderOrder = 4; phPts.visible = false; terr.add(phPts);
-const PH = {D: [1, 0.54, 0.12], T: [0.29, 0.66, 1], F: [0.24, 0.88, 0.48], A: [1, 0.18, 0.29], H: [0.21, 0.88, 0.88], B: [0.75, 0.44, 1]};
+const PH = {D: [1, 0.54, 0.12], T: [0.29, 0.66, 1], F: [0.24, 0.88, 0.48], A: [1, 0.18, 0.29], H: [0.21, 0.88, 0.88], B: [0.75, 0.44, 1], M: [1, 0.82, 0.25]};
 let pherView = 'off', phNext = 0;
 try { pherView = localStorage.getItem('ameisenfarm-pheromones') || 'off'; } catch (e) {}
 $('#phersel').value = pherView;
@@ -2512,7 +2528,7 @@ const setPherView = v => { pherView = v; phPts.visible = v !== 'off'; $('#pherle
 $('#phersel').addEventListener('change', e => setPherView(e.target.value)); setPherView(pherView);
 function pherViewUpdate(now) {
   if (pherView === 'off' || now < phNext) return; phNext = now + 250;
-  const on = k => pherView === k || (pherView === 'all' && k !== 'H' && k !== 'B') || (pherView === 'R' && (k === 'H' || k === 'B'));
+  const on = k => pherView === k || (pherView === 'all' && k !== 'H' && k !== 'B' && k !== 'M') || (pherView === 'R' && (k === 'H' || k === 'B'));
   const cs = PSZ * VOX, x0 = -volSize.x / 2 + cs / 2, y0 = T + cs / 2, z0 = -volSize.z / 2 + cs / 2, sat = v => v / (v + 1);
   const t = antClock, N = PX * PY * PZ; let n = 0;
   for (let i = 0; i < N && n < PH_MAX; i++) {
@@ -2522,6 +2538,7 @@ function pherViewUpdate(now) {
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
     if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / (ANT.tauF / 4)));
     if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, ANT.tauA) * 1.5));
+    if (on('M') && pherM[i]) add(PH.M, sat(pGet(pherM, pherMt, i, ANT.tauM) * 0.5));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
     if (on('B') && pherB[i] < 1e8) add(PH.B, 0.15 + 0.5 * Math.exp(-pherB[i] / 60));
     if (!a) continue;
@@ -2620,7 +2637,7 @@ function frame(now) {
   if (n) { simMs += (performance.now() - ts) / n; simN++; simDone += n; simWant += Math.max(n, want); }
   if (acc >= 1 / 120) acc = 0;
   }
-  followUpdate(); clockUpdate(); catchUpUpdate(); pherViewUpdate(performance.now());
+  followUpdate(); camGlideUpdate(performance.now()); clockUpdate(); catchUpUpdate(); pherViewUpdate(performance.now());
   controls.update();
   scene.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   _inv.copy(vol.matrixWorld).invert();

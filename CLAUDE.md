@@ -64,6 +64,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Im Nest regt sie bei Kontakten Nestgenossinnen an (`recruit`, bis 5 min nach dem Abladen, höchstens 2 pro Ausflug): > 40 Tage p 0,2, > 25 Tage 0,08, sonst 0,01, mal Koloniehunger; Ammen an der Brut nicht (Modellannahme). Rekrutierte ohne Fund kehren nach 3–5 min draußen heim.
     - Folgen: Anziehung T²/(T²+9) (Deneubourg 1990), Richtung über das Futterwegfeld `pherF`, gültig solange die Spur lebt (`fGet`/`tGet`). Pro cm verliert sie die Spur mit ~15 % kurz (Erkunden). Spur verloren → 30 s Schleife zurück zur letzten Spurstelle. Erfahrung (Besuche) verschiebt das Gewicht von der Spur zum Ortsgedächtnis (Grüter 2011).
     - Leere Quelle (Gedächtnisort oder Spurende ohne Futter): 1–3 min suchen, dann heim, Innendienst, 30 min die Spur ignorieren (`ignoreT`).
+    - Revier: Jede Arbeiterin draußen markiert den Boden schwach (Fußspuren-Kohlenwasserstoffe, `pherM`, 0,05 pro mm, τ 3 Tage; Devigne & Detrain 2002). Auf unmarkiertem Boden wird halb so viel Spur gelegt (Devigne et al. 2004). Ansicht „Revier“ (gelb).
     - Nach jedem Ausflug kurze Pause im Nest, 30–300 s × (1,5 − Hunger) (`tripDone`).
     - Sättigung: Trophallaxis und Königinfütterung zählen den Kropfinhalt mit, satte Tiere lehnen ab. Ist die Kolonie satt, bleibt Futter liegen und volle Sammlerinnen warten im Nest.
     - Ansicht zeigt nur frische oder verstärkte Signale (Werte unter 30 % der Sättigung ausgeblendet)
@@ -86,7 +87,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - „Ameise“ verfolgt reihum alle lebenden Tiere inkl. Königin, Zustand im Hinweis
     - Statistik mit Kolonie-Zusammenfassung
 - Darstellung maßstabsgetreu (Lasius niger): Arbeiterin 4 × 1,1 mm, Königin 8,5 mm, Ei 0,5 mm, Larve bis 3 mm, Kokon 4,5 mm; Körper in Laufrichtung ausgerichtet, Last zwischen den Mandibeln. Sichtbares Sandkorn ≈ 0,4 mm.
-- Kamera: links drehen, mittlere/rechte Maustaste verschieben (auf den Terrarienbereich begrenzt, auch bei aktivem Werkzeug), Mausrad/zwei Finger zoomen.
+- Kamera: links drehen, mittlere/rechte Maustaste verschieben (auf den Terrarienbereich begrenzt, auch bei aktivem Werkzeug), Mausrad/zwei Finger zoomen. Button „Zentrieren“ gleitet in 0,45 s zurück zur Startansicht (beendet das Verfolgen).
 - Durchsicht (Button): Sand halbtransparent. Ein zweiter Shader-Marsch hinter der Oberfläche (`uXray`, auf die Boxtiefe begrenzt) färbt von Sand umschlossene Hohlräume dunkel, damit Tunnel und Kammern sichtbar werden. Ameisen, Brut und Futter werden darüber gezeichnet.
 
 ## Nächster Schritt
