@@ -20,7 +20,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 - Debug-/Erweiterungs-Hook: `window.terrarium` (Gitter, `sup`, `obj`, Körper, Solver, Schwerkraft).
 
 - Ameisenkolonie (Punktmodell, Lasius niger bei ~24 °C; `ants`, `brood`, `food`, `COL`, Parameter `ANT`/`BIO`):
-  - Start auf der Oberfläche an der Startstelle `entrance` (ein Drittel von links, nahe der Frontscheibe): Königin, 8 Arbeiterinnen, Brutpaket, Honigtropfen, totes Insekt.
+  - Start auf der Oberfläche an der Startstelle `entrance` (ein Drittel von links, nahe der Frontscheibe): Königin, 100 Arbeiterinnen (`START_WORKERS`, Alter 3–250 Tage, viele junge), Brut (20 Eier, 15 Larven, 10 Puppen), Honigtropfen 8 mg, totes Insekt 10 mg.
   - Gründung in zwei Stufen (`COL.stage` 0/1/2): Die Arbeiterinnen graben gemeinsam einen Schacht an `COL.site`, die Königin wartet bei der Brut.
     - Stufe 1 (`foundNest`, alle 10 min, `queenField(8, 40)`): Sobald eine erreichbare Stelle ≥ 8 mm tief mit ≥ 40 mm³ bedecktem Hohlraum existiert, wird die Brut dort versteckt (Unterschlupf).
     - Die erste Kammer entsteht erst, wenn eine Gräberin tiefer als 15 mm ist (Mitte ~14 mm, Boden ~17 mm).
@@ -89,9 +89,10 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Monitor: Kachel Wasser, Todesfälle nach Hunger/Alter/Durst/Pilz, Diagnosen Durst, Brut trocknet aus, Pilz im Nest, Königin ohne Protein.
   - UI:
     - Zeitraffer 1–10000× (nur Ameisen)
-    - Uhr oben links
+    - Uhr oben links, darunter die Tätigkeiten der Arbeiterinnen (`actsText`/`actGroup`: Bauen, Brutpflege, Futtersuche, Bestattung, Innendienst, Kontakt, Putzen, Alarm, Ruhen; 1×/s)
     - „Ameise“ verfolgt reihum alle lebenden Tiere inkl. Königin, Zustand im Hinweis
     - Statistik mit Kolonie-Zusammenfassung
+- Königin als geriggtes 3D-Modell (`assets/queen/queen_lod1.glb`, 4k Dreiecke, meshopt + WebP; im Artifact als Asset `/_blob/70856a910e1d09e2c82c35ecf6fe7227`): `queen3dUpdate` tauscht den Ellipsoiden gegen das Modell, Clip nach sichtbarer Geschwindigkeit (`walk` timeScale = v/4,8 mm/s, `idle`, `lay` nach jedem Ei), aufrecht ausgerichtet, Durchsicht über `renderOrder`. Abschaltbar im Entwicklermenü (`ameisenfarm-q3d` = 0). Auf dem Handy vom Nutzer gemessen: fps in Ordnung.
 - Darstellung maßstabsgetreu (Lasius niger): Arbeiterin 4 × 1,1 mm, Königin 8,5 mm, Ei 0,5 mm, Larve bis 3 mm, Kokon 4,5 mm; Körper in Laufrichtung ausgerichtet, Last zwischen den Mandibeln. Sichtbares Sandkorn ≈ 0,4 mm.
 - Kamera: links drehen, mittlere/rechte Maustaste verschieben (auf den Terrarienbereich begrenzt, auch bei aktivem Werkzeug), Mausrad/zwei Finger zoomen. Button „Zentrieren“ gleitet in 0,45 s zurück zur Startansicht (beendet das Verfolgen).
 - Durchsicht (Button): Sand halbtransparent. Ein zweiter Shader-Marsch hinter der Oberfläche (`uXray`, auf die Boxtiefe begrenzt) färbt von Sand umschlossene Hohlräume dunkel, damit Tunnel und Kammern sichtbar werden. Ameisen, Brut und Futter werden darüber gezeichnet.

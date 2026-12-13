@@ -17,6 +17,7 @@ body{margin:0;background:radial-gradient(110% 85% at 50% 38%,var(--bg1),var(--bg
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 .hud{position:fixed;left:18px;top:14px;pointer-events:none;max-width:min(420px,70vw)}
 h1{font-size:clamp(30px,4.2vw,46px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.02em}
+#acts{margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--soft);max-width:560px;font-variant-numeric:tabular-nums}#acts b{color:var(--ink);font-weight:600}#acts:empty{display:none}
 #clock{margin:8px 0 0;font-size:15px;color:var(--soft);font-variant-numeric:tabular-nums}#clock b{font-size:22px;color:var(--ink);font-weight:700;margin-right:6px}
 #hint{margin:6px 0 0;color:var(--soft);font-size:15px;font-weight:500}
 #stats{position:fixed;right:16px;top:16px;font-size:13px;color:var(--soft);font-weight:600;text-align:right;pointer-events:none;font-variant-numeric:tabular-nums}
@@ -64,6 +65,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
   <p id="warn" hidden></p>
   <p id="hint">Ziehen zum Drehen, mittlere/rechte Maustaste zum Verschieben, Mausrad oder zwei Finger zum Zoomen</p>
   <p id="clock" aria-live="off"><b id="clocktime">--:--</b> <span id="clockrun"></span></p>
+  <p id="acts" aria-live="off" title="Was die Arbeiterinnen gerade tun"></p>
 </header>
 <div id="stats"></div>
 <div class="dev">
@@ -81,7 +83,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <label for="phersel" style="margin-top:12px">Pheromone anzeigen</label>
     <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option><option value="M">Revier</option></select>
     <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span><span style="--c:#ffd140">Revier</span></p>
-    <label style="margin-top:12px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="q3din"> Königin als 3D-Modell (Test, lädt neu)</label>
+    <label style="margin-top:12px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="q3din"> Königin als 3D-Modell (lädt neu)</label>
     <dl id="devinfo"></dl>
     <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
     <h3>Kolonie-Monitor</h3>
@@ -1134,6 +1136,7 @@ function spawnAnt(p) { // a worker at the given spot, or on the surface next to 
 function pickNear(c, r) { const s = surfaceCells(c.x, c.z, r); return s.length ? s[(Math.random() * s.length) | 0] : c; }
 // the colony always starts on the surface next to the entrance, as when it is moved into a new formicarium:
 // the queen looks for a chamber, the workers carry the brood after her
+const START_WORKERS = 100; // the colony is put in with 100 workers and brood
 function resetAnts() {
   clockStart = Date.now(); simNow = antClock = 0; catchUp = null; $('#catchup').hidden = true;
   for (const l of [ants, brood, food]) for (const o of l) if (o.mesh) { terr.remove(o.mesh); }
@@ -1141,20 +1144,20 @@ function resetAnts() {
   ants.length = brood.length = food.length = 0;
   for (const f of [pherD, pherT, pherA, pherS, pherM]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
   Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; monReset();
-  const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(6 / voxMM));
+  const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(10 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
   COL.queen = newAnt(at(), {queen: true, res: 40, life: 1e9, age: 400, path: [], prot: BIO.queenProt0}); // her own body reserves are enough for the first few eggs
-  const ages = [8, 14, 20, 30, 45, 60, 90, 150];
+  const ages = Array.from({length: START_WORKERS}, (_, k) => Math.round(3 + 250 * ((k + 0.5) / START_WORKERS) ** 1.6)); // a second-year colony: many young workers, fewer old ones
   for (const age of ages) newAnt(at(), {age, task: COL.goal ? (age < 100 ? 'nurse' : 'dig') : (age < 15 ? 'nurse' : 'dig'), taskSince: simNow}); // move in, or found a nest: most of them dig
   const pile = at(); COL.pile = {x: pile.x, y: pile.y, z: pile.z}; COL.site = {x: ex, y: VYS, z: ez}; // the shaft is dug where the colony was put in
-  for (const [kind, n] of [['egg', 6], ['larva', 4], ['pupa', 3]]) for (let k = 0; k < n; k++) {
-    const p = pickNear(pile, 2);
+  for (const [kind, n] of [['egg', 20], ['larva', 15], ['pupa', 10]]) for (let k = 0; k < n; k++) {
+    const p = pickNear(pile, 3);
     brood.push({kind, x: p.x, y: p.y, z: p.z, stage: -rnd(0, BIO[kind] * 0.7) * DAY, fed: kind === 'larva' ? rnd(0.1, 0.4) : 0, lastFed: 0, lastProt: 0, carried: null, mesh: null});
   }
   // a drop of honey and a dead insect on the surface, some distance from the entrance
   const fx = ex < VX / 2 ? ex + Math.round(30 / voxMM) : ex - Math.round(30 / voxMM);
-  addFood('sugar', pickNear({x: Math.max(3, Math.min(VX - 4, fx)), z: ez}, 3), 4);
-  addFood('protein', pickNear({x: Math.max(3, Math.min(VX - 4, Math.round(VX * 0.15))), z: ez}, 3), 3);
+  addFood('sugar', pickNear({x: Math.max(3, Math.min(VX - 4, fx)), z: ez}, 3), 8);
+  addFood('protein', pickNear({x: Math.max(3, Math.min(VX - 4, Math.round(VX * 0.15))), z: ez}, 3), 10);
 }
 let qfSeen = null, qfQ = new Int32Array(1 << 18);
 function qfPush(t, j) { if (t >= qfQ.length) { const n = new Int32Array(qfQ.length * 2); n.set(qfQ); qfQ = n; } qfQ[t] = j; }
@@ -2013,6 +2016,19 @@ const antLabel = {go: 'unterwegs', dig: 'gräbt', drop: 'legt Sand ab', rest: 'r
   drink: 'trinkt', cut: 'zerlegt Beute', feed: 'füttert eine Larve', feedQ: 'füttert die Königin', pickBrood: 'hebt Brut auf', takeProt: 'holt Futter für eine Larve', putBrood: 'legt Brut ab', help: 'hilft beim Schlüpfen',
   dropLoad: 'legt ab', alarm: 'Alarm!', dead: 'tot', grab: 'packt eine Fliege', groomQ: 'pflegt die Königin', allogroom: 'putzt eine Nestgenossin'};
 const taskLabel = {idle: 'Innendienst', nurse: 'Brutpflege', dig: 'Bauen', forage: 'Futtersuche', undertake: 'Bestattung'};
+// what the workers are doing right now, grouped (shown under the clock)
+const ACT_ORDER = ['Bauen', 'Brutpflege', 'Futtersuche', 'Bestattung', 'Innendienst', 'Kontakt', 'Putzen', 'Alarm', 'Ruhen'];
+function actGroup(a) {
+  if (a.state === 'rest') return 'Ruhen';
+  if (a.state === 'alarm') return 'Alarm';
+  if (a.state === 'antenna' || a.state === 'troph' || a.state === 'allogroom') return 'Kontakt';
+  if (a.state === 'groom' && a.task !== 'nurse') return 'Putzen';
+  return taskLabel[a.task] || 'Innendienst';
+}
+function actsText() {
+  const n = {}; for (const a of ants) if (!a.dead && !a.queen) { const g = actGroup(a); n[g] = (n[g] || 0) + 1; }
+  return ACT_ORDER.filter(k => n[k]).map(k => `${k} <b>${n[k]}</b>`).join(' · ');
+}
 function describeAnt(a) {
   if (a.dead) return 'tot';
   const s = a.queen ? (COL.settled ? (a.state === 'rest' ? 'Königin ruht bei der Brut' : 'Königin') : COL.goal ? 'Königin zieht ins Nest ein' : 'Königin wartet bei der Brut, die Arbeiterinnen graben das Nest') : antLabel[a.state] + (a.state === 'go' ? ' · ' + taskLabel[a.task] : '');
@@ -2022,23 +2038,24 @@ function describeAnt(a) {
 function gpos(o, out) { return out.set((o.x + 0.5) * VOX - volSize.x / 2, T + (o.y + 0.5) * VOX, (o.z + 0.5) * VOX - volSize.z / 2); }
 // visible size: a drop of honey water is ~2.5× its sugar, other food about its own mass in mm³
 const foodR = f => { const v = Math.max(f.mg, 0.01) * (f.type === 'sugar' ? 2.5 : 1); f.r = Math.cbrt(3 * v / (4 * Math.PI)); return f.r; };
-// queen as a rigged 3D model (test: '-q3d' in the hash or the developer menu); LOD1, 4k triangles, meshopt + WebP, ~360 KB
-const Q3D = /q3d/.test(location.hash) || localStorage.getItem('ameisenfarm-q3d') === '1';
+// queen as a rigged 3D model (LOD1, 4k triangles, meshopt + WebP, ~360 KB; on phones measured fine); can be switched off in the developer menu
+const Q3D = localStorage.getItem('ameisenfarm-q3d') !== '0';
 let queen3d = null;
 if (Q3D) (async () => {
   const [{GLTFLoader}, {MeshoptDecoder}] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
   const ld = new GLTFLoader(); ld.setMeshoptDecoder(MeshoptDecoder);
   const g = await ld.loadAsync('assets/queen/queen_lod1.glb').catch(() => ld.loadAsync('/_blob/70856a910e1d09e2c82c35ecf6fe7227')); // local file, or the copy stored with the published artifact
-  const root = g.scene; root.scale.setScalar(1 / 0.120); root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); // metres -> 1 unit = 120 mm, front +Z
+  const root = g.scene; root.scale.setScalar(1 / 0.120); const meshes = []; root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; meshes.push(o); } }); // metres -> 1 unit = 120 mm, front +Z
   const holder = new THREE.Group(); holder.add(root);
   const mixer = new THREE.AnimationMixer(root), act = Object.fromEntries(g.animations.map(c => [c.name, mixer.clipAction(c)]));
   act.lay.setLoop(THREE.LoopOnce); act.lay.clampWhenFinished = true;
-  queen3d = {holder, mixer, act, cur: null, eggs: -1, layUntil: 0, prev: new THREE.Vector3()};
+  queen3d = {holder, meshes, xr: null, mixer, act, cur: null, eggs: -1, layUntil: 0, prev: new THREE.Vector3()};
 })().catch(e => console.warn('Königin-Modell nicht geladen', e));
 function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the clip from the visible speed
   const Q = queen3d; if (!Q || !a || a.dead) return;
   if (a.mesh !== Q.holder) { if (a.mesh) terr.remove(a.mesh); a.mesh = Q.holder; a.bit = null; terr.add(Q.holder); gpos(a, Q.holder.position); Q.prev.copy(Q.holder.position); }
   const v = dt > 0 ? Q.holder.position.distanceTo(Q.prev) * 120 / dt : 0; Q.prev.copy(Q.holder.position); // mm/s on screen
+  const xr = xrayOn(); if (xr !== Q.xr) { Q.xr = xr; for (const m of Q.meshes) m.renderOrder = xr ? 5 : 0; } // drawn over the see-through sand like the other ants
   if (COL.eggsLaid !== Q.eggs) { if (Q.eggs >= 0) Q.layUntil = performance.now() + 4000; Q.eggs = COL.eggsLaid; }
   const want = performance.now() < Q.layUntil ? 'lay' : v > 0.6 ? 'walk' : 'idle';
   if (want !== Q.cur) { const n = Q.act[want].reset().fadeIn(0.25).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.25); Q.cur = want; }
@@ -2697,7 +2714,7 @@ let gpuSteps = isMobile ? 3 : 6;
 try { const v = +localStorage.getItem('ameisenfarm-gpu-steps'); if (v >= 1 && v <= 64) gpuSteps = v; } catch (e) {}
 const _mv = new THREE.Matrix4(), _l = new THREE.Vector3(), _bt = new THREE.Vector3();
 let lastTh = 0;
-const statsEl = $('#stats'), warnEl = $('#warn'), monEl = $('#mon');
+const statsEl = $('#stats'), warnEl = $('#warn'), monEl = $('#mon'), actsEl = $('#acts');
 let last = performance.now(), acc = 0, fT = 0, fN = 0, age = 0, started = false;
 let simMs = 0, simN = 0, simDone = 0, simWant = 0;
 // ---------- developer menu ----------
@@ -2720,10 +2737,10 @@ stepsIn.addEventListener('input', () => { gpuSteps = +stepsIn.value; stepsOut.te
 function applyDev() {
   const mm = +voxSel.value, mode = simSel.value;
   try { localStorage.setItem('ameisenfarm-voxel-mm', mm); localStorage.setItem('ameisenfarm-sim', mode); } catch (e) {}
-  location.hash = 'vox' + Math.round(mm * 100) + '-' + mode + (Q3D ? '-q3d' : '');
+  location.hash = 'vox' + Math.round(mm * 100) + '-' + mode;
   location.reload();
 }
-$('#q3din').checked = Q3D; $('#q3din').addEventListener('change', e => { localStorage.setItem('ameisenfarm-q3d', e.target.checked ? '1' : '0'); location.hash = location.hash.replace(/-q3d/, '') + (e.target.checked ? '-q3d' : ''); location.reload(); });
+$('#q3din').checked = Q3D; $('#q3din').addEventListener('change', e => { localStorage.setItem('ameisenfarm-q3d', e.target.checked ? '1' : '0'); location.reload(); });
 voxSel.addEventListener('change', applyDev); simSel.addEventListener('change', applyDev);
 function devStats(fps) {
   const rows = simGPU ? [['Modus', 'GPU'], ['Raster', `${VX} × ${VY} × ${VZ}`], ['Voxel', nf(VN)], ['Atlas', `${gpu.AW} × ${gpu.AH}`],
@@ -2782,6 +2799,7 @@ function frame(now) {
     const fps = fN / fT; if (!simGPU) looseCount = countLoose();
     if (!devPanel.hidden) devStats(fps); else { simMs = 0; simN = 0; simDone = 0; simWant = 0; }
     if (ants.length) { const d = MON.diag.find(x => x.lvl > 0); warnEl.hidden = !d; if (d) warnEl.textContent = (d.lvl > 1 ? '⛔ ' : '⚠ ') + d.text + (d.why.length ? ': ' + d.why[0] : ''); if (!devPanel.hidden) monRender(monEl); }
+    actsEl.innerHTML = ants.length ? actsText() : '';
     statsEl.textContent = Math.round(fps) + ' fps · ' + (simGPU ? 'GPU-Sand' : looseCount.toLocaleString('de-DE') + ' lose Körner') + (ants.length ? ' · ' + colonySummary() : '');
     if (age > 4 && fps < 40 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
     fT = 0; fN = 0;
@@ -2790,7 +2808,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
