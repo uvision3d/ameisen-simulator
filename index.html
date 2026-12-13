@@ -1506,7 +1506,7 @@ function antMove1(a, o) {
     if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, ANT.tauA) * 0.5); // run from the source of alarm
     if (o.alarmTo) s += (o.alarmW || 1.4) * Math.tanh((pGet(pherA, pherAt, pi, ANT.tauA) - aC) * 1.5); // go toward it
     _cOn = _cBl = _cSt = _cFo = 0;
-    if (CROWD.on && occB[pi] && !a.queen && a.task !== 'nurse' && !a.load) s -= 0.6; // workers other than nurses avoid walking over the brood pile (estimate); one bringing something (prey to the larvae) goes on
+    if (CROWD.on && occB[pi] && !a.queen && a.task !== 'nurse' && !a.load && !(a.task === 'idle' && a.age + (simNow - a.born) / DAY < 20)) s -= 0.6; // workers other than nurses avoid walking over the brood pile (estimate); one bringing something (prey to the larvae) goes on, and young idle ones sit on the brood as in real nests (Hölldobler & Wilson 1990)
     if (CROWD.on) { // nestmates where body and head would be (one seen in both cells counts once)
       const hx = x + n[7], hy = y + n[8], hz = z + n[9], ph = vin(hx, hy, hz) ? pIdx(hx, hy, hz) : pi;
       if (occN[pi] || occN[ph]) { _cB = null; s -= cf * crowdCell(a, pi, null); if (ph !== pi) s -= cf * crowdCell(a, ph, _cB); }
@@ -1706,7 +1706,7 @@ function actWorker(a) {
       if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
-    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig') { a.state = Math.random() < 0.3 ? 'groom' : 'rest'; return rnd(5, 20); } return 0.2; // a brief pause or grooming after each load; no artificial rest (user's choice), so with coarse voxels the nest grows faster than in reality
+    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig' && Math.random() < 0.3) { a.state = 'groom'; return rnd(5, 20); } return 0.2; // now and then she cleans the sand off after a load, but builders do not rest (user's choice), so the nest grows faster than in reality
     case 'drink': { const f = a.target; if (f && f.mg > 0) {
       if (f.type === 'water') { const mg = Math.min(BIO.crop - a.wcrop, f.mg); a.wcrop += mg; f.mg -= mg; foundFood(a, f); }
       else if (f.type === 'fruit') { const j = Math.min(1, f.wmg / 85), mg = Math.min(BIO.crop - a.crop, f.mg, 0.03 * j), w = Math.min(BIO.crop - a.wcrop, f.wmg); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop += w; f.wmg -= w; foundFood(a, f); } // juice: 10-12 % sugar, ~0.03 mg in a 0.3 mg load; a dried piece gives little
