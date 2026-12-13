@@ -1,5 +1,5 @@
 """Control renders.  blender -b queen.blend -P scripts/render_views.py -- [views=front,side,...] [out=dir]
-[engine=EEVEE|CYCLES] [res=1600] [anim=walk frames=0,4,8] [plane=1] [prefix=]
+[engine=WORKBENCH(default, fast checks)|EEVEE|CYCLES] [res=1600] [anim=walk frames=0,4,8] [plane=1] [prefix=]
 Views: front side top bottom rear q34 q34b head headside legs
 """
 import bpy, sys, os, math
@@ -10,7 +10,7 @@ ROOT = os.path.dirname(HERE)
 args = dict(a.split('=', 1) for a in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []) if '=' in a)
 VIEWS = args.get('views', 'front,side,top,q34,head').split(',')
 OUT = args.get('out', os.path.join(ROOT, 'renders'))
-ENGINE = args.get('engine', 'EEVEE')
+ENGINE = args.get('engine', 'WORKBENCH')
 RES = int(args.get('res', '1600'))
 PREFIX = args.get('prefix', '')
 os.makedirs(OUT, exist_ok=True)
@@ -22,7 +22,28 @@ mesh = bpy.data.objects.get('Queen')
 
 
 def setup():
-    if ENGINE == 'CYCLES':
+    if ENGINE == 'WORKBENCH':
+        # fast check renders (like a viewport screenshot): solid shading, texture colour, cavity + outline
+        sc.render.engine = 'BLENDER_WORKBENCH'
+        sh = sc.display.shading
+        sh.light = 'STUDIO'
+        # clay colours show the form best (the baked texture is almost black); wb=tex uses the texture
+        sh.color_type = 'TEXTURE' if args.get('wb') == 'tex' else 'OBJECT'
+        sh.background_type = 'VIEWPORT'
+        sh.background_color = (0.62, 0.64, 0.67)
+        if sc.world is None:
+            sc.world = bpy.data.worlds.new('World')
+        sc.world.color = (0.62, 0.64, 0.67)      # final render uses the world colour
+        sh.show_cavity = True
+        sh.cavity_type = 'BOTH'
+        sh.cavity_ridge_factor = 1.0
+        sh.cavity_valley_factor = 1.0
+        sh.show_object_outline = True
+        sh.show_shadows = True
+        sh.shadow_intensity = 0.35
+        sh.show_specular_highlight = True
+        sc.display.render_aa = args.get('aa', '8')
+    elif ENGINE == 'CYCLES':
         sc.render.engine = 'CYCLES'
         sc.cycles.device = 'CPU'
         sc.cycles.samples = int(args.get('samples', '48'))
@@ -66,6 +87,9 @@ def setup():
         b.inputs['Base Color'].default_value = (0.42, 0.40, 0.37, 1)
         b.inputs['Roughness'].default_value = 0.9
         g.data.materials.append(m)
+    if mesh:
+        mesh.color = (0.62, 0.47, 0.36, 1)
+    bpy.data.objects['Ground'].color = (0.88, 0.87, 0.84, 1)
     cam_d = bpy.data.cameras.new('Cam')
     cam_d.clip_start = 0.00005
     cam_d.clip_end = 1.0

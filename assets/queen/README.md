@@ -10,7 +10,7 @@ in Blender 4.5 modelliert, texturiert, geriggt und animiert. Gedacht für die th
 | `queen.blend` | Blender-Szene (Objekte `Queen`, `Queen_Rig`, Aktionen idle/walk/groom/lay als NLA-Spuren, prozedurales Ausgangsmaterial `Queen_Procedural` mit Fake-User) |
 | `textures/` | gebackene PBR-Texturen 1024² (JPEG): `queen_basecolor`, `queen_normal` (Tangentenraum, OpenGL/+Y), `queen_orm` (R = AO, G = Roughness, B = Metallic 0) |
 | `scripts/` | reproduzierbarer Aufbau (siehe unten) |
-| `renders/` | Kontrollbilder, `renders/anim/<clip>/` Bildfolgen, `renders/anim_<clip>.png` Übersichtsblätter |
+| `renders/` | Prüfbilder (Workbench, Ton-Farbe, ortho Vorder-/Seiten-/Draufsicht, 3/4, Kopf, Gaster, Beine, Strigilis, Gasterspitze…), je Animation ein Kontaktbogen `anim_<clip>.png`, zwei EEVEE-Schaubilder mit Texturen `showcase_q34.jpg`, `showcase_head.jpg` |
 | `checks/` | Prüfberichte (Mesh, Animation, glb) |
 
 ## Maßstab und Ausrichtung
@@ -121,8 +121,9 @@ cd assets/queen
 blender -b --factory-startup -P scripts/build.py          # Mesh, Rig, Texturen backen, Animationen, queen.blend + queen.glb
 #   Optionen nach "--": --notex (ohne Backen), --noanim, --noexport
 #   Rohes glb landet in $QUEEN_TMP (Standard: Temp-Ordner), danach scripts/optimize_glb.sh (prune + quantize)
-blender -b queen.blend --factory-startup -P scripts/render_views.py -- views=front,side,top,q34,head res=1600
-sh scripts/render_anims.sh                                 # Bildfolgen + Übersichtsblätter
+blender -b queen.blend --factory-startup -P scripts/render_views.py -- views=front,side,top,q34,head res=1000   # Workbench, Sekunden
+#   engine=EEVEE oder engine=CYCLES samples=48 für Schaubilder; wb=tex zeigt in Workbench die Textur
+sh scripts/render_anims.sh                                 # je Clip ein Kontaktbogen (Einzelbilder nur temporär)
 blender -b queen.blend --factory-startup -P scripts/check_model.py              # Mesh-Prüfung
 blender -b queen.blend --factory-startup -P scripts/check_model.py -- anim joints  # + Animationen
 node scripts/check_glb.mjs queen.glb <node_modules mit three@0.169 und gltf-validator>
@@ -134,7 +135,7 @@ Die Skripte im Einzelnen:
 - `texture.py`: prozedurales Material, Unwrap, Backen, glTF-Material.
 - `anim.py`: Posen und Clips. Temporäre IK-Steuerknochen werden nach dem Backen entfernt.
 - `build.py`: Gesamtablauf.
-- `render_views.py`, `render_anims.sh`, `sheet.py`: Kontrollbilder.
+- `render_views.py`, `render_anims.sh`, `sheet.py`: Prüfbilder und Kontaktbögen.
 - `check_model.py`, `check_glb.mjs`: Prüfungen.
 
 ## Prüfergebnisse (siehe `checks/`)
@@ -160,6 +161,7 @@ Die Skripte im Einzelnen:
   Nahsicht (`renders/strigil.png`).
 - Borsten sind dünne Kegel aus 4 Dreiecken. Auf dem Handy sind sie kleiner als ein Pixel und flimmern
   höchstens leicht.
+- Die Unterseite des Mesosomas ist eine glatte Wölbung ohne Sternalnähte.
 - Bei Eevee-Renderings in Blender erscheinen auf den Beinen feine dunkle Schattenrisse (Schatten-Bias bei
   Millimetergröße). In Cycles und in three.js tritt das nicht auf. Es ist kein Fehler im Asset.
 - `walk` ist ein Gang auf der Stelle ohne Kurvenlauf. Drehungen muss die App über die Objektrotation machen.
