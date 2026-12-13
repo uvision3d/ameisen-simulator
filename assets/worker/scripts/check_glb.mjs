@@ -105,6 +105,7 @@ out.max_bytes = maxBytes;
 // ---- animations: ground, loop seam, finite values
 const mixer = new THREE.AnimationMixer(scene);
 out.anim = {};
+const allTracks = new Set(gltf.animations.flatMap(c => c.tracks.map(t => t.name)));
 for (const clip of gltf.animations) {
   mixer.stopAllAction();
   const act = mixer.clipAction(clip); act.reset().play();
@@ -125,9 +126,11 @@ for (const clip of gltf.animations) {
   let sockPos = null;
   if (sock) { mixer.setTime(clip.duration * 0.25); scene.updateMatrixWorld(true); sockPos = sock.getWorldPosition(new THREE.Vector3()).toArray().map(mm); }
   out.anim[clip.name] = { duration: clip.duration, tracks: clip.tracks.length, min_y_mm: mm(minY), lowest: low, loop_seam_deg: +seam.toFixed(3), loop_seam_mm: mm(seamP), finite, socket_at_quarter_mm: sockPos };
-  const tb = new Set(clip.tracks.map(t => t.name.split('.')[0]));
-  const missing = skinned.skeleton.bones.filter(b => !tb.has(b.name)).map(b => b.name);
-  if (missing.length) fail(`${clip.name}: bones without tracks (not self-contained): ${missing.slice(0, 6)}`);
+  // self-contained: every bone property animated in ANY clip must have a track in this clip too
+  // (a property that no clip animates stays at its rest value and needs no track)
+  const tb = new Set(clip.tracks.map(t => t.name));
+  const missing = [...allTracks].filter(n => !tb.has(n));
+  if (missing.length) fail(`${clip.name}: tracks missing (not self-contained): ${missing.slice(0, 6)}`);
   if (minY < -0.000005) fail(`${clip.name}: below ground ${mm(minY)} mm`);
   if (seam > 0.5 || seamP > 0.00001) fail(`${clip.name}: loop seam ${seam.toFixed(3)} deg / ${mm(seamP)} mm`);
   if (!finite) fail(`${clip.name}: non-finite values`);

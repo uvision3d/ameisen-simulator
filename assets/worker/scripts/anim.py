@@ -469,17 +469,21 @@ def ik_error(r, name, frames_check=None):
 
 
 def write_actions(obj, baked):
-    """one Action per clip. Every clip keys rotation + location of EVERY deform bone (and scale of
-    the bones that are scaled in any clip), so a clip is self-contained: no bone keeps a value left
+    """one Action per clip. Every clip keys rotation / location / scale of every deform bone that is
+    rotated / translated / scaled in ANY clip, so a clip is self-contained: no bone keeps a value left
     over from another clip (Blender playback, three.js mixer). Channels that are constant within a
     clip get only two keys (first and last frame)."""
     obj.animation_data_create()
     obj.animation_data.action = None
-    any_scale = set()
+    any_scale, any_loc, any_rot = set(), set(), set()
     for frames in baked.values():
         for nm in frames[0]:
             if max((fr[nm][2] - Vector((1, 1, 1))).length for fr in frames) > 1e-6:
                 any_scale.add(nm)
+            if max(fr[nm][0].length for fr in frames) > 1e-9:
+                any_loc.add(nm)
+            if max(1.0 - abs(fr[nm][1].w) for fr in frames) > 1e-12:
+                any_rot.add(nm)
     for name, frames in baked.items():
         act = bpy.data.actions.get(name)
         if act:
@@ -496,8 +500,11 @@ def write_actions(obj, baked):
             for i in range(1, len(rots)):
                 if rots[i].dot(rots[i - 1]) < 0:
                     rots[i] = -rots[i]
-            chans = [('location', locs, max((l - locs[0]).length for l in locs) > 1e-10),
-                     ('rotation_quaternion', rots, max(1.0 - abs(q.dot(rots[0])) for q in rots) > 1e-12)]
+            chans = []
+            if nm in any_loc:          # a bone that is never translated (rotated) in any clip needs no
+                chans.append(('location', locs, max((l - locs[0]).length for l in locs) > 1e-10))
+            if nm in any_rot:          # such channel: it stays at its rest value in every clip
+                chans.append(('rotation_quaternion', rots, max(1.0 - abs(q.dot(rots[0])) for q in rots) > 1e-12))
             if nm in any_scale:
                 chans.append(('scale', scs, max((v - scs[0]).length for v in scs) > 1e-9))
             for path, vals, moving in chans:

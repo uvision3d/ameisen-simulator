@@ -1,6 +1,6 @@
 {
  "file": "worker_lod0.glb",
- "bytes": 1740908,
+ "bytes": 1747420,
  "errors": [],
  "warnings": [],
  "validator": {
@@ -83,32 +83,32 @@
   {
    "name": "antennate",
    "duration": 3,
-   "tracks": 103
+   "tracks": 105
   },
   {
    "name": "carry",
    "duration": 0.4,
-   "tracks": 103
+   "tracks": 105
   },
   {
    "name": "dig",
    "duration": 2,
-   "tracks": 103
+   "tracks": 105
   },
   {
    "name": "groom",
    "duration": 3,
-   "tracks": 103
+   "tracks": 105
   },
   {
    "name": "idle",
    "duration": 4,
-   "tracks": 103
+   "tracks": 105
   },
   {
    "name": "walk",
    "duration": 0.4,
-   "tracks": 103
+   "tracks": 105
   }
  ],
  "material": {
@@ -146,15 +146,15 @@
   ],
   "forward_world": [
    0,
-   0.966,
-   0.259
+   -0.259,
+   0.966
   ]
  },
  "max_bytes": 2097152,
  "anim": {
   "antennate": {
    "duration": 3,
-   "tracks": 103,
+   "tracks": 105,
    "min_y_mm": -0.001,
    "lowest": {
     "t": 0.033,
@@ -176,15 +176,15 @@
   },
   "carry": {
    "duration": 0.4000000059604645,
-   "tracks": 103,
+   "tracks": 105,
    "min_y_mm": -0.001,
    "lowest": {
     "t": 0.2,
-    "vertex": 10367,
+    "vertex": 9395,
     "pos_mm": [
-     -1.215,
+     1.262,
      -0.001,
-     3.136
+     1.476
     ]
    },
    "loop_seam_deg": 0.048,
@@ -198,7 +198,7 @@
   },
   "dig": {
    "duration": 2,
-   "tracks": 103,
+   "tracks": 105,
    "min_y_mm": -0.001,
    "lowest": {
     "t": 0,
@@ -220,7 +220,7 @@
   },
   "groom": {
    "duration": 3,
-   "tracks": 103,
+   "tracks": 105,
    "min_y_mm": -0.001,
    "lowest": {
     "t": 0.533,
@@ -242,7 +242,7 @@
   },
   "idle": {
    "duration": 4,
-   "tracks": 103,
+   "tracks": 105,
    "min_y_mm": -0.001,
    "lowest": {
     "t": 2.367,
@@ -264,18 +264,18 @@
   },
   "walk": {
    "duration": 0.4000000059604645,
-   "tracks": 103,
+   "tracks": 105,
    "min_y_mm": -0.001,
    "lowest": {
-    "t": 0.067,
-    "vertex": 11939,
+    "t": 0.2,
+    "vertex": 9395,
     "pos_mm": [
-     -1.905,
+     1.262,
      -0.001,
-     1.094
+     1.476
     ]
    },
-   "loop_seam_deg": 0.036,
+   "loop_seam_deg": 0.052,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
