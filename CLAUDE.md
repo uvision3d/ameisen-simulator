@@ -20,7 +20,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 - Debug-/Erweiterungs-Hook: `window.terrarium` (Gitter, `sup`, `obj`, Körper, Solver, Schwerkraft).
 
 - Ameisenkolonie (Punktmodell, Lasius niger bei ~24 °C; `ants`, `brood`, `food`, `COL`, Parameter `ANT`/`BIO`):
-  - Start auf der Oberfläche an der Startstelle `entrance` (ein Drittel von links, nahe der Frontscheibe): Königin, 100 Arbeiterinnen (`START_WORKERS`, Alter 3–250 Tage, viele junge), Brut (20 Eier, 15 Larven, 10 Puppen), Honigtropfen 8 mg, totes Insekt 10 mg.
+  - Start auf der Oberfläche an der Startstelle `entrance` (ein Drittel von links, nahe der Frontscheibe): Königin, 10 Arbeiterinnen (`START_WORKERS`, Alter 3–250 Tage, viele junge), Brut (10 Eier, 6 Larven, 4 Puppen), Honigtropfen 8 mg, totes Insekt 10 mg.
   - Gründung in zwei Stufen (`COL.stage` 0/1/2): Die Arbeiterinnen graben gemeinsam einen Schacht an `COL.site`, die Königin wartet bei der Brut.
     - Stufe 1 (`foundNest`, alle 10 min, `queenField(8, 40)`): Sobald eine erreichbare Stelle ≥ 8 mm tief mit ≥ 40 mm³ bedecktem Hohlraum existiert, wird die Brut dort versteckt (Unterschlupf).
     - Die erste Kammer entsteht erst, wenn eine Gräberin tiefer als 15 mm ist (Mitte ~14 mm, Boden ~17 mm).
