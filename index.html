@@ -1078,41 +1078,57 @@ const antFree = (x, y, z) => vin(x, y, z) && vox[x + y * VX + z * SXY] === 0 && 
 // ---------- crowding: the ~1-mm cells (pheromone grid) the ants' bodies take up ----------
 // a worker covers three cells along her heading (head, middle, gaster: 4 mm), the queen five (8.5 mm). One ant per cell is remembered,
 // so a newcomer can tell an oncoming, a following, a laden and a resting nestmate apart. Rebuilt every frame, kept up to date per step.
-const occN = new Uint8Array(PX * PY * PZ), occA = new Array(PX * PY * PZ).fill(null), OCC_W = [-1.4, 0, 1.4], OCC_Q = [-3, -1.5, 0, 1.5, 3];
-const STILL = new Set(['rest', 'groom', 'feed', 'feedQ', 'groomQ', 'help', 'troph', 'antenna', 'allogroom', 'guard']); // standing in one place
+const occN = new Uint8Array(PX * PY * PZ), occA = new Array(PX * PY * PZ).fill(null), occA2 = new Array(PX * PY * PZ).fill(null), OCC_W = [-1.4, 0, 1.4], OCC_Q = [-3, -1.5, 0, 1.5, 3];
+const STILL = new Set(['rest', 'groom', 'feed', 'feedQ', 'groomQ', 'help']); // standing in one place, can be climbed over
+const BLOCK = new Set(['guard', 'troph', 'allogroom', 'antenna']); // standing, but not climbed over: a guard stops whoever comes, a pair exchanging food or grooming
 const laden = a => !!(a.carry || a.load);
 function occPut(a, on) {
-  if (!on) { if (a.ocn) occCoarse(a.ocP, -1); for (let k = 0; k < a.ocn; k++) { const i = a.oc[k]; if (occN[i]) occN[i]--; } a.ocn = 0; return; }
-  if (a.dead) return;
-  a.ocP = a.ocP || {x: 0, y: 0, z: 0}; a.ocP.x = a.x; a.ocP.y = a.y; a.ocP.z = a.z; occCoarse(a.ocP, 1);
-  if (!a.oc) a.oc = new Int32Array(5);
+  if (!on) { for (let k = 0; k < a.ocn; k++) { const i = a.oc[k]; if (occN[i]) occN[i]--; if (occA[i] === a) occA[i] = null; if (occA2[i] === a) occA2[i] = null; } a.ocn = 0; return; }
+  if (a.dead && !a.corpse) return;
+  if (!a.oc) a.oc = new Int32Array(a.queen ? 20 : 3);
   const ks = a.queen ? OCC_Q : OCC_W, h = a.h, s = 1 / voxMM; let n = 0;
-  for (const k of ks) {
-    const x = Math.min(VX - 1, Math.max(0, Math.round(a.x + h.x * k * s))), y = Math.min(VY - 1, Math.max(0, Math.round(a.y + h.y * k * s))), z = Math.min(VZ - 1, Math.max(0, Math.round(a.z + h.z * k * s)));
-    const i = pIdx(x, y, z); let dup = false; for (let m = 0; m < n; m++) if (a.oc[m] === i) dup = true; if (dup) continue;
-    a.oc[n++] = i; if (occN[i] < 255) occN[i]++; occA[i] = a;
+  const put = (X, Y, Z) => {
+    const x = Math.min(VX - 1, Math.max(0, Math.round(X))), y = Math.min(VY - 1, Math.max(0, Math.round(Y))), z = Math.min(VZ - 1, Math.max(0, Math.round(Z)));
+    const i = pIdx(x, y, z); for (let m = 0; m < n; m++) if (a.oc[m] === i) return; if (n >= a.oc.length) return;
+    a.oc[n++] = i; if (occN[i] < 255) occN[i]++; if (occIn(occA[i], i)) occA2[i] = a; else occA[i] = a;
+  };
+  for (const k of ks) put(a.x + h.x * k * s, a.y + h.y * k * s, a.z + h.z * k * s);
+  if (a.queen) { // the queen is 2.6 mm wide and high: her middle also takes the cells beside it, across the two axes least along her heading
+    const ax = [['x', Math.abs(h.x)], ['y', Math.abs(h.y)], ['z', Math.abs(h.z)]].sort((p, q) => p[1] - q[1]), w = 1.1 * s;
+    for (const k of [-1.5, 0, 1.5]) for (const [c] of ax.slice(0, 2)) for (const sg of [-1, 1]) { const o = {x: 0, y: 0, z: 0}; o[c] = sg * Math.max(1, w); put(a.x + h.x * k * s + o.x, a.y + h.y * k * s + o.y, a.z + h.z * k * s + o.z); }
   }
   a.ocn = n;
 }
 const CROWD = {on: localStorage.getItem('ameisenfarm-crowd') !== '0'}; CROWD.spread = CROWD.on; // developer menu switch (costs ~15 % of the colony work in a crowded nest)
-const OCS = Math.max(1, Math.round(3 / voxMM)), OCX = Math.ceil(VX / OCS) + 1, OCY = Math.ceil(VY / OCS) + 1, OCZ = Math.ceil(VZ / OCS) + 1, occC = new Uint16Array(OCX * OCY * OCZ); // ants per ~3-mm cell (centres)
-function occCoarse(a, d) { const i = Math.round(a.x / OCS) + Math.round(a.y / OCS) * OCX + Math.round(a.z / OCS) * OCX * OCY; if (d > 0 || occC[i]) occC[i] += d; }
-function occNear(a) { // anyone within ~3 mm? the 2x2x2 coarse cells around the ant (cells are centred on multiples of OCS)
-  const x = Math.floor(a.x / OCS), y = Math.floor(a.y / OCS), z = Math.floor(a.z / OCS), i = x + y * OCX + z * OCX * OCY, X = 1, Y = OCX, Z = OCX * OCY;
-  return occC[i] + occC[i + X] + occC[i + Y] + occC[i + X + Y] + occC[i + Z] + occC[i + X + Z] + occC[i + Y + Z] + occC[i + X + Y + Z] > 0;
+// up to two ants per cell are remembered (occA, occA2); corpses and forgotten ones count as plain obstacles
+const occIn = (b, i) => { if (!b || b.dead || !b.ocn) return false; for (let m = 0; m < b.ocn; m++) if (b.oc[m] === i) return true; return false; };
+function occAnt(i, not) { const b = occA[i]; if (b !== not && occIn(b, i)) return b; const c = occA2[i]; return c !== not && occIn(c, i) ? c : null; }
+function occRebuild() { // corpses lying about are obstacles too (not climbed over); one being carried is not
+  occN.fill(0);
+  for (const a of ants) if (a.dead) a.corpse = true; for (const a of ants) if (!a.dead && a.load && a.load.ref && a.load.ref.dead) a.load.ref.corpse = false;
+  for (const a of ants) { a.ocn = 0; occPut(a, true); }
 }
-function occAnt(i) { const b = occA[i]; if (!b || b.dead || !b.ocn) return null; for (let m = 0; m < b.ocn; m++) if (b.oc[m] === i) return b; return null; }
-function occRebuild() { occN.fill(0); occC.fill(0); for (const a of ants) { a.ocn = 0; occPut(a, true); } }
 // what the ants already in a cell mean for one that wants to step in: an oncoming or crossing ant blocks (1), a laden one or the queen
 // blocks an unladen ant more (she gives way: priority of laden ants, Dussutour et al. 2009, Atta; assumed for Lasius), a resting one can
-// be climbed over (0.5), one walking the same way is followed (0.3). Counts go to _cOn/_cSt/_cFo.
-let _cOn = 0, _cSt = 0, _cFo = 0;
-function crowdCell(a, i) {
-  const c = occN[i]; if (!c) return 0;
-  const b = occAnt(i); if (!b) { _cOn += c; return c; }
+// be climbed over (0.5), a guard, a pair at work or a corpse blocks (1), one walking the same way is just followed (0.1; Lasius walks in
+// loose platoons, Dussutour et al. 2005). Counts go to _cOn (oncoming), _cBl (standing obstacles), _cSt (resting), _cFo (ahead, same way).
+// Each ant runs on her own clock: a walking nestmate whose clock is more than 1 s away from this ant's (time-lapse) is not really
+// there any more or yet, so she counts only weakly (0.2) and causes no jam; resting ones, standing ones and corpses always count.
+let _cOn = 0, _cBl = 0, _cSt = 0, _cFo = 0, _cB = null;
+const prio = a => laden(a) || (a.fromFood && a.crop > 0.5 * BIO.crop); // a forager coming home with a full crop counts as laden (model assumption)
+function crowdCell(a, i, seen) {
+  let c = occN[i]; if (!c) return 0;
+  const b = occAnt(i); _cB = b;
+  if (seen && occIn(seen, i)) { c--; if (!c) return 0; if (b === seen) { const b2 = occAnt(i, seen); if (!b2) { _cBl += c; return c; } return crowdOne(a, b2, c); } }
+  if (!b) { _cBl += c; return c; } // a corpse, or a cell whose remembered ants moved on
+  return crowdOne(a, b, c);
+}
+function crowdOne(a, b, c) {
   if (STILL.has(b.state)) { _cSt += c; return 0.5 * c; }
-  if (a.h.x * b.h.x + a.h.y * b.h.y + a.h.z * b.h.z > 0.5) { _cFo += c; return 0.3 * c; }
-  _cOn += c; return (laden(b) || b.queen) && !laden(a) && !a.queen ? 1.8 * c : c;
+  if (BLOCK.has(b.state)) { _cBl += c; return c; }
+  if (simNow < b.t - 1 || simNow > b.t + b.wait + 1) return 0.2 * c; // out of step in time-lapse
+  if (a.h.x * b.h.x + a.h.y * b.h.y + a.h.z * b.h.z > 0.5) { _cFo += c; return 0.1 * c; }
+  _cOn += c; return (prio(b) || b.queen) && !prio(a) && !a.queen ? 1.8 * c : c;
 }
 // a diagonal step is only possible through open space, never through a crack between two solid cells
 function passable(x, y, z, dx, dy, dz) {
@@ -1460,10 +1476,11 @@ function takeGrain(a, i) {
   vox[i] = 0; vvx[i] = vvy[i] = 0; touch(x, y, z); supDirty(x, y, z, x, y, z);
 }
 // one step over the surface; o holds the goal: route fields (descend), up/down bias, a point to go to or away from
-// crowding: an ant steps around nestmates where there is room, squeezes past them in a narrow tunnel at about half speed, walks
-// over resting ones, and after squeezing more than ~5 mm against oncoming traffic underground she may turn back (unladen ones sooner;
-// reversals keep tunnels from clogging, Aguilar et al. 2018). Laden ants and the queen keep their way (Dussutour et al. 2004/2009).
-function antMove(a, o) { occPut(a, false); a.sq = 1; const t = antMove1(a, o); occPut(a, true); return t * a.sq; }
+// crowding: an ant steps around nestmates where there is room (Dussutour et al. 2004), squeezes past them in a narrow tunnel (slower,
+// a brief antennal touch), walks over resting ones and follows one ahead at her pace. Laden ants and the queen keep their way
+// (Dussutour et al. 2009). After squeezing more than 10 mm against oncoming traffic underground an unladen ant may turn back
+// (model assumption; the reversals at a crowded dig face, Aguilar et al. 2018, are in the digging rule).
+function antMove(a, o) { occPut(a, false); a.sq = 1; a.touch = 0; const t = antMove1(a, o); occPut(a, true); return t * a.sq + a.touch; }
 function antMove1(a, o) {
   const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD), aC = o.alarmTo ? pGet(pherA, pherAt, ci, ANT.tauA) : 0;
   if (++a.pc % 60 === 0) { // progress check
@@ -1471,9 +1488,9 @@ function antMove1(a, o) {
     a.pp = {x: a.x, y: a.y, z: a.z};
   }
   if (simNow < a.lostUntil) o = {noise: 3, dig: o.dig, alarm: o.alarm};
-  else if (simNow < a.backUntil) o = {noise: 2, dig: o.dig, alarm: o.alarm}; // turned back in a jam: a few seconds away from it
-  const fC = o.field ? o.field(ci) : 1e9, cf = a.queen ? 0.3 : laden(a) ? 0.5 : 1, near = CROWD.on && occNear(a);
-  let best = null, bs = -1e9, bOn = 0, bSt = 0, bFo = 0;
+  else if (simNow < a.backUntil) o = a.backUp ? {field: i => pherH[i], noise: 1.5, alarm: o.alarm} : {noise: 2, alarm: o.alarm}; // turned back: away from the jam for a while (from a crowded dig face: back along the way out)
+  const fC = o.field ? o.field(ci) : 1e9, cf = a.queen ? 0.3 : prio(a) ? 0.5 : 1;
+  let best = null, bs = -1e9, bOn = 0, bBl = 0, bSt = 0, bFo = 0;
   for (const n of N26) {
     const x = a.x + n[0], y = a.y + n[1], z = a.z + n[2];
     if (!antFree(x, y, z) || !grip(x, y, z) || !passable(a.x, a.y, a.z, n[0], n[1], n[2])) continue;
@@ -1488,12 +1505,12 @@ function antMove1(a, o) {
     if (o.dig) s += 1.2 * Math.tanh((pGet(pherD, pherDt, pi, ANT.tauD) - dC) * 0.5);
     if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, ANT.tauA) * 0.5); // run from the source of alarm
     if (o.alarmTo) s += (o.alarmW || 1.4) * Math.tanh((pGet(pherA, pherAt, pi, ANT.tauA) - aC) * 1.5); // go toward it
-    _cOn = _cSt = _cFo = 0;
-    if (near) { // nestmates where body and head would be
+    _cOn = _cBl = _cSt = _cFo = 0;
+    if (CROWD.on) { // nestmates where body and head would be (one seen in both cells counts once)
       const hx = x + n[7], hy = y + n[8], hz = z + n[9], ph = vin(hx, hy, hz) ? pIdx(hx, hy, hz) : pi;
-      if (occN[pi] || occN[ph]) s -= cf * (crowdCell(a, pi) + (ph !== pi ? crowdCell(a, ph) : 0));
+      if (occN[pi] || occN[ph]) { _cB = null; s -= cf * crowdCell(a, pi, null); if (ph !== pi) s -= cf * crowdCell(a, ph, _cB); }
     }
-    if (s > bs) { bs = s; best = n; bOn = _cOn; bSt = _cSt; bFo = _cFo; }
+    if (s > bs) { bs = s; best = n; bOn = _cOn; bBl = _cBl; bSt = _cSt; bFo = _cFo; }
   }
   if (!best) { a.h.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); return 0.2; }
   if (best[4] * gX + best[5] * gY < -0.3 && Math.random() < ANT.slip) { // slipping on loose sand when climbing
@@ -1503,16 +1520,21 @@ function antMove1(a, o) {
   }
   a.x += best[0]; a.y += best[1]; a.z += best[2];
   a.h.multiplyScalar(0.5).add(_v.set(best[4], best[5], best[6])).normalize();
-  if (bOn + bSt + bFo) { a.sq = Math.min(2.6, 1 + 0.8 * Math.min(2, bOn) + 0.4 * Math.min(2, bSt) + 0.15 * bFo); COL.sq = (COL.sq || 0) + 1; } // squeezing past, climbing over, keeping behind
-  if (bOn && !a.queen) {
-    a.jam = (a.jam || 0) + best[3] * voxMM;
-    if (under && a.jam > (laden(a) ? 10 : 5) && Math.random() < 0.2) { a.h.negate(); a.backUntil = simNow + rnd(2, 6); a.jam = 0; COL.rev = (COL.rev || 0) + 1; }
+  const smm = best[3] * voxMM;
+  if (bOn + bBl + bSt + bFo) { // squeezing past, climbing over, keeping behind the one ahead
+    a.sq = Math.min(2.6, 1 + 0.8 * Math.min(2, bOn + bBl) + 0.4 * Math.min(2, bSt) + Math.min(0.3, 0.15 * bFo)); COL.sq = (COL.sq || 0) + 1;
+    if (bOn && a.state === 'go' && Math.random() < 0.17 * smm) { a.state = 'antenna'; a.touch = rnd(0.3, 0.8); } // passing an oncoming nestmate: a brief touch with the antennae (p ~0.5 per pass of ~4 mm, estimated)
+  }
+  a.onc = (a.onc || 0) * Math.exp(-smm / 10) + bOn * smm / 4; // oncoming nestmates met over the last ~10 mm (a pass takes ~4 mm)
+  if (bOn && !a.queen && !prio(a)) {
+    a.jam = (a.jam || 0) + smm;
+    if (under && a.jam > 10 && Math.random() < 1 - Math.exp(-smm / 15)) { a.h.negate(); a.backUntil = simNow + rnd(2, 6); a.backUp = false; a.jam = 0; COL.rev = (COL.rev || 0) + 1; }
   } else a.jam = 0;
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
   if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
   if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
     const q = a.fromFood ? 1 : nowOut && a.task === 'forage' && a.mem && !a.crop ? 0.3 : 0; // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
-    if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 5)) / (1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less on a busy trail (model stand-in for the crowding effect, Czaczkes et al. 2013)
+    if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 5)) / (CROWD.on ? 1 + 0.3 * (a.onc || 0) : 1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less where she meets many nestmates head-on (Czaczkes et al. 2013, factor 0.3 per encounter estimated; with crowding off: less on a strong trail as a stand-in)
   }
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
@@ -1881,6 +1903,9 @@ function actWorker(a) {
           const ci = a.x + a.y * VX + a.z * SXY;
           if (ci !== a.ndCell || simNow > a.ndUntil) { // a spot just found finished is not felt out again at once
             c = freeCentre(a.x, a.y, a.z); const sh = freeShape(c, a.h); Object.assign(c, sh); f = sh.f; confine = hemmed(f); kind = 'tunnel';
+            // a crowded dig face: an unladen digger who finds two or more others there turns back without digging (fire ants,
+            // Aguilar et al. 2018; p 0.3 estimated, assumed for Lasius); this keeps the tunnel tip from clogging
+            if (CROWD.on && confine >= 1 && !laden(a) && Math.random() < 0.3 && crowd(a, 4) >= 2) { a.h.negate(); a.backUntil = simNow + rnd(15, 40); a.backUp = true; COL.rev = (COL.rev || 0) + 1; COL.revTip = (COL.revTip || 0) + 1; return antMove(a, {}); }
             if (Math.random() < confine) t = pickDigCell(a, 'tunnel', c);
             // a new branch: now and then she bites into the wall ahead; where others did so before (building pheromone) more
             // often, so a dent grows until a worker fits in and the tunnel rule takes over (Buhl et al. 2004). The building mark D at
@@ -1903,7 +1928,8 @@ function actWorker(a) {
     case 'guard': { // a few workers wait just inside the entrance, touch every ant coming in (nestmate check by its odour) and are the first to meet an alarm
       if (!under) return goHome(a);
       const h = pherH[pIdx(a.x, a.y, a.z)], hm = h < 1e8 ? h * PSZ * voxMM : 1e9;
-      if (hm > 4) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1});
+      if (!a.guardAt) a.guardAt = rnd(2, 8); // each guard has her own post 2-8 mm inside, so a few guards do not plug the entrance
+      if (hm > a.guardAt) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1});
       a.state = 'guard'; return rnd(5, 15); // short spells: the alarm check below runs between them
     }
     case 'tend': { // aphid herder: stays with the aphids, milks honeydew drop by drop and guards them (Lasius niger tends aphids; Stadler & Dixon 2005)
@@ -2485,7 +2511,7 @@ function orientOnSurface(a) {
 const SBS = 4.5 * MM, SBX = Math.ceil(volSize.x / SBS) + 2, SBY = Math.ceil((volSize.y + 0.1) / SBS) + 2, SBZ = Math.ceil(volSize.z / SBS) + 2, _sb = new Int32Array(SBX * SBY * SBZ); let _sn = new Int32Array(256), _sk = new Int32Array(256);
 const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sD = new THREE.Vector3(), _sN = new THREE.Vector3(), _sT = new THREE.Vector3(), _sU = new THREE.Vector3();
 const _sL = [];
-const spR = a => (a.queen ? 1.3 : 0.55) * MM, spHalf = a => (a.queen ? 3.0 : 1.45) * MM, spH = a => (a.queen ? 2.4 : 1.0) * MM, spPrio = a => a.queen ? 4 : laden(a) ? 2 : 1;
+const spR = a => (a.queen ? 1.3 : 0.55) * MM, spHalf = a => (a.queen ? 3.0 : 1.45) * MM, spH = a => (a.queen ? 2.4 : 1.0) * MM, spPrio = a => a.queen ? 4 : prio(a) ? 2 : 1;
 const solidAt = p => isSolid(Math.floor((p.x + volSize.x / 2) / VOX), Math.floor((p.y - T) / VOX), Math.floor((p.z + volSize.z / 2) / VOX));
 function antsSpread(dt) {
   const L = _sL; L.length = 0;
