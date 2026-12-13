@@ -2028,7 +2028,7 @@ let queen3d = null;
 if (Q3D) (async () => {
   const [{GLTFLoader}, {MeshoptDecoder}] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
   const ld = new GLTFLoader(); ld.setMeshoptDecoder(MeshoptDecoder);
-  const g = await ld.loadAsync('assets/queen/queen_lod1.glb');
+  const g = await ld.loadAsync('assets/queen/queen_lod1.glb').catch(() => ld.loadAsync('/_blob/70856a910e1d09e2c82c35ecf6fe7227')); // local file, or the copy stored with the published artifact
   const root = g.scene; root.scale.setScalar(1 / 0.120); root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); // metres -> 1 unit = 120 mm, front +Z
   const holder = new THREE.Group(); holder.add(root);
   const mixer = new THREE.AnimationMixer(root), act = Object.fromEntries(g.animations.map(c => [c.name, mixer.clipAction(c)]));
