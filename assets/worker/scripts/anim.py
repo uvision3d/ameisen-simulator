@@ -468,11 +468,46 @@ def ik_error(r, name, frames_check=None):
     return worst
 
 
-def write_actions(obj, baked):
+def reduce_keys(vals, rot, tol):
+    """indices of the keys to keep: greedy longest spans such that EVERY dropped frame is reproduced
+    within tol by interpolating the two kept neighbours (rot: angle in rad, checked against slerp
+    (three.js) and normalised lerp (Blender); else: distance in m). Unlike a neighbour-only test the
+    error cannot accumulate along long runs of dropped keys."""
+    n = len(vals)
+    keep = [0]
+    a = 0
+    while a < n - 1:
+        b = a + 1
+        while b + 1 < n:
+            c = b + 1
+            ok = True
+            for i in range(a + 1, c):
+                t = (i - a) / (c - a)
+                if rot:
+                    qa, qc, qi = vals[a], vals[c], vals[i]
+                    e1 = qi.rotation_difference(qa.slerp(qc, t)).angle
+                    ql = Quaternion([qa[k] * (1 - t) + qc[k] * t for k in range(4)]).normalized()
+                    e2 = qi.rotation_difference(ql).angle
+                    err = max(e1 if e1 <= math.pi else 2 * math.pi - e1, e2 if e2 <= math.pi else 2 * math.pi - e2)
+                else:
+                    err = (vals[i] - vals[a].lerp(vals[c], t)).length
+                if err > tol:
+                    ok = False
+                    break
+            if not ok:
+                break
+            b = c
+        keep.append(b)
+        a = b
+    return keep
+
+
+def write_actions(obj, baked, reduce=None):
     """one Action per clip. Every clip keys rotation / location / scale of every deform bone that is
     rotated / translated / scaled in ANY clip, so a clip is self-contained: no bone keeps a value left
     over from another clip (Blender playback, three.js mixer). Channels that are constant within a
-    clip get only two keys (first and last frame)."""
+    clip get only two keys (first and last frame). reduce=(rot_tol_rad, loc_tol_m): drop keys that
+    interpolation reproduces within these tolerances (LOD1/2 export size)."""
     obj.animation_data_create()
     obj.animation_data.action = None
     any_scale, any_loc, any_rot = set(), set(), set()
@@ -508,7 +543,13 @@ def write_actions(obj, baked):
             if nm in any_scale:
                 chans.append(('scale', scs, max((v - scs[0]).length for v in scs) > 1e-9))
             for path, vals, moving in chans:
-                for f in (range(len(frames)) if moving else (0, last)):
+                if not moving:
+                    keys = (0, last)
+                elif reduce and path != 'scale':
+                    keys = reduce_keys(vals, path == 'rotation_quaternion', reduce[0] if path == 'rotation_quaternion' else reduce[1])
+                else:
+                    keys = range(len(frames))
+                for f in keys:
                     setattr(pb, path, vals[f])
                     pb.keyframe_insert(path, frame=f, group=nm)
         act.frame_range = (0, last)

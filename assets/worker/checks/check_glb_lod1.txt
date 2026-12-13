@@ -1,24 +1,7 @@
-ERROR antennate: loop seam 1.069 deg / 0 mm
-ERROR carry: loop seam 0.925 deg / 0 mm
-ERROR dig: loop seam 1.013 deg / 0 mm
-ERROR groom: below ground -0.008 mm
-ERROR groom: loop seam 0.739 deg / 0 mm
-ERROR idle: below ground -0.007 mm
-ERROR idle: loop seam 0.881 deg / 0 mm
-ERROR walk: loop seam 0.909 deg / 0 mm
 {
  "file": "worker_lod1.glb",
- "bytes": 147052,
- "errors": [
-  "antennate: loop seam 1.069 deg / 0 mm",
-  "carry: loop seam 0.925 deg / 0 mm",
-  "dig: loop seam 1.013 deg / 0 mm",
-  "groom: below ground -0.008 mm",
-  "groom: loop seam 0.739 deg / 0 mm",
-  "idle: below ground -0.007 mm",
-  "idle: loop seam 0.881 deg / 0 mm",
-  "walk: loop seam 0.909 deg / 0 mm"
- ],
+ "bytes": 144408,
+ "errors": [],
  "warnings": [],
  "validator": {
   "errors": 0,
@@ -159,11 +142,11 @@ ERROR walk: loop seam 0.909 deg / 0 mm
      0.729
     ]
    },
-   "loop_seam_deg": 1.069,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
-    0.102,
+    0.101,
     0.434,
     2.412
    ]
@@ -181,7 +164,7 @@ ERROR walk: loop seam 0.909 deg / 0 mm
      2.634
     ]
    },
-   "loop_seam_deg": 0.925,
+   "loop_seam_deg": 0.001,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -193,67 +176,67 @@ ERROR walk: loop seam 0.909 deg / 0 mm
   "dig": {
    "duration": 2,
    "tracks": 29,
-   "min_y_mm": 0.005,
+   "min_y_mm": 0.004,
    "lowest": {
-    "t": 1.9,
+    "t": 0.833,
     "vertex": 1118,
     "pos_mm": [
      -1.073,
-     0.005,
-     2.039
+     0.004,
+     2.239
     ]
    },
-   "loop_seam_deg": 1.013,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
     0.037,
-    0.039,
+    0.038,
     2.251
    ]
   },
   "groom": {
    "duration": 3,
    "tracks": 29,
-   "min_y_mm": -0.008,
+   "min_y_mm": 0.004,
    "lowest": {
     "t": 0.5,
-    "vertex": 1397,
+    "vertex": 1118,
     "pos_mm": [
-     -1.721,
-     -0.008,
-     0.747
+     -1.132,
+     0.004,
+     2.234
     ]
    },
-   "loop_seam_deg": 0.739,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
-    -0.227,
-    0.162,
-    2.238
+    -0.243,
+    0.174,
+    2.222
    ]
   },
   "idle": {
    "duration": 4,
    "tracks": 29,
-   "min_y_mm": -0.007,
+   "min_y_mm": 0.003,
    "lowest": {
-    "t": 2.5,
-    "vertex": 1258,
+    "t": 1.567,
+    "vertex": 1668,
     "pos_mm": [
-     1.738,
-     -0.007,
-     0.722
+     -1.515,
+     0.003,
+     -1.799
     ]
    },
-   "loop_seam_deg": 0.881,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
-    0.052,
+    0.051,
     0.253,
-    2.324
+    2.315
    ]
   },
   "walk": {
@@ -269,7 +252,7 @@ ERROR walk: loop seam 0.909 deg / 0 mm
      1.998
     ]
    },
-   "loop_seam_deg": 0.909,
+   "loop_seam_deg": 0.001,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -281,4 +264,4 @@ ERROR walk: loop seam 0.909 deg / 0 mm
  },
  "length_mm": 5.405
 }
-FAILED (8 errors)
+OK

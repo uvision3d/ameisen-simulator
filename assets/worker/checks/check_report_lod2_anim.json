@@ -62,26 +62,26 @@
    [
     "head_capsule",
     "scape_R",
-    0.0008,
+    0.0007,
     30
    ],
    [
     "head_capsule",
     "scape_L",
-    0.0008,
-    70
-   ],
-   [
-    "head_capsule",
-    "mandible_R",
-    0.0,
-    70
+    0.0006,
+    65
    ],
    [
     "head_capsule",
     "mandible_L",
     0.0,
-    75
+    50
+   ],
+   [
+    "head_capsule",
+    "mandible_R",
+    0.0,
+    20
    ]
   ],
   "antennate": {
@@ -149,7 +149,7 @@
     "mesosoma",
     "head_capsule",
     0.0046,
-    15
+    45
    ],
    [
     "mesosoma",
@@ -167,19 +167,19 @@
     "mesosoma",
     "petiole_stalk",
     0.0,
-    5
+    25
    ],
    [
     "head_capsule",
     "mandible_L",
     0.0,
-    25
+    15
    ],
    [
     "petiole_stalk",
     "gaster",
     0.0,
-    20
+    30
    ]
   ],
   "dig": {
@@ -187,8 +187,8 @@
     0,
     60
    ],
-   "min_z_mm": 0.022,
-   "lowest": "tarsus_L2@6",
+   "min_z_mm": 0.0204,
+   "lowest": "tarsus_L3@23",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}
@@ -221,7 +221,7 @@
    [
     "head_capsule",
     "scape_R",
-    0.0006,
+    0.0005,
     45
    ],
    [
@@ -236,8 +236,8 @@
     0,
     90
    ],
-   "min_z_mm": 0.022,
-   "lowest": "tarsus_L3@1",
+   "min_z_mm": 0.0202,
+   "lowest": "tarsus_R1@15",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}
@@ -246,7 +246,7 @@
    [
     "mesosoma",
     "head_capsule",
-    0.0024,
+    0.0023,
     80
    ],
    [
@@ -285,8 +285,8 @@
     0,
     120
    ],
-   "min_z_mm": 0.022,
-   "lowest": "tarsus_R2@21",
+   "min_z_mm": 0.0195,
+   "lowest": "tarsus_R3@47",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}
@@ -325,7 +325,7 @@
    [
     "head_capsule",
     "scape_R",
-    0.0007,
+    0.0008,
     5
    ]
   ],

@@ -51,13 +51,13 @@
     "scape_L",
     "flagellomere_g1_L",
     0.0039,
-    80
+    10
    ],
    [
     "scape_R",
     "flagellomere_g1_R",
     0.0039,
-    45
+    75
    ],
    [
     "head_capsule",
@@ -69,7 +69,7 @@
     "head_capsule",
     "scape_L",
     0.0018,
-    70
+    65
    ],
    [
     "tibia_L3",
@@ -155,31 +155,31 @@
     "femur_R1",
     "tibia_R1",
     0.0052,
-    0
+    30
    ],
    [
     "scape_R",
     "flagellomere_g1_R",
     0.004,
-    55
+    10
    ],
    [
     "scape_L",
     "flagellomere_g1_L",
     0.0039,
-    15
+    0
    ],
    [
     "mesosoma",
     "coxa_L1",
     0.0009,
-    0
+    30
    ],
    [
     "mesosoma",
     "coxa_R2",
     0.0003,
-    5
+    35
    ]
   ],
   "dig": {
@@ -187,8 +187,8 @@
     0,
     60
    ],
-   "min_z_mm": 0.0053,
-   "lowest": "tarsus_L1@0",
+   "min_z_mm": 0.0041,
+   "lowest": "tarsus_R1@25",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}
@@ -221,14 +221,14 @@
    [
     "scape_R",
     "flagellomere_g1_R",
-    0.0013,
+    0.0012,
     40
    ],
    [
     "mesosoma",
     "coxa_L3",
     0.001,
-    20
+    15
    ]
   ],
   "groom": {
@@ -236,8 +236,8 @@
     0,
     90
    ],
-   "min_z_mm": 0.0052,
-   "lowest": "tarsus_R1@1",
+   "min_z_mm": 0.0036,
+   "lowest": "tarsus_R1@15",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}
@@ -252,14 +252,14 @@
    [
     "scape_R",
     "flagellomere_g1_R",
-    0.0019,
-    105
+    0.0018,
+    45
    ],
    [
     "head_capsule",
     "scape_L",
     0.0014,
-    105
+    100
    ],
    [
     "head_capsule",
@@ -270,7 +270,7 @@
    [
     "mesosoma",
     "coxa_L3",
-    0.0005,
+    0.0004,
     35
    ],
    [
@@ -285,8 +285,8 @@
     0,
     120
    ],
-   "min_z_mm": 0.0053,
-   "lowest": "tarsus_L1@53",
+   "min_z_mm": 0.0033,
+   "lowest": "tarsus_L1@77",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}

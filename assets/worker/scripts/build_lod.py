@@ -29,6 +29,7 @@ BAKE_RES = max(512, OUT_RES * 2)
 UV_ANGLE = float(args.get('uv_angle', '78'))
 TEX = os.path.join(ROOT, 'textures')
 TMPD = os.environ.get('WORKER_TMP', __import__('tempfile').gettempdir())
+KEY_TOL = (2e-4, 5e-7)   # animation key reduction: rotation 0.011 deg, translation 0.0005 mm (see anim.reduce_keys)
 RAW = os.path.join(TMPD, 'worker_lod%d_raw.glb' % LODN)
 LEGS = ('L1', 'R1', 'L2', 'R2', 'L3', 'R3')
 
@@ -269,7 +270,7 @@ def retarget(hi_rig, lo_rig):
     hi_rig.animation_data.action = None
     for pb in lo_rig.pose.bones:
         pb.location = (0, 0, 0); pb.rotation_quaternion = (1, 0, 0, 0); pb.scale = (1, 1, 1)
-    anim.write_actions(lo_rig, baked)
+    anim.write_actions(lo_rig, baked, reduce=KEY_TOL)
     lo_rig['clips'] = json.dumps(stats)
     return stats
 

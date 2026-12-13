@@ -117,12 +117,12 @@ for (const clip of gltf.animations) {
     if (b.min.y < minY) { minY = b.min.y; low = { t: +(clip.duration * k / N).toFixed(3), vertex: lowest.i, pos_mm: lowest.p }; }
     if (![b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].every(Number.isFinite)) finite = false;
   }
-  // seam: compare bone quaternions at t=0 and t=duration
+  // seam: compare bone quaternions at t=0 and t=duration (normalised: quantised keys are not exactly unit length)
   mixer.setTime(0); scene.updateMatrixWorld(true);
-  const q0 = skinned.skeleton.bones.map(b => b.quaternion.clone()), p0 = skinned.skeleton.bones.map(b => b.position.clone());
+  const q0 = skinned.skeleton.bones.map(b => b.quaternion.clone().normalize()), p0 = skinned.skeleton.bones.map(b => b.position.clone());
   mixer.setTime(clip.duration - 1e-6); scene.updateMatrixWorld(true);
   let seam = 0, seamP = 0;
-  skinned.skeleton.bones.forEach((b, i) => { seam = Math.max(seam, 2 * Math.acos(Math.min(1, Math.abs(b.quaternion.dot(q0[i])))) * 180 / Math.PI); seamP = Math.max(seamP, b.position.distanceTo(p0[i])); });
+  skinned.skeleton.bones.forEach((b, i) => { seam = Math.max(seam, 2 * Math.acos(Math.min(1, Math.abs(b.quaternion.clone().normalize().dot(q0[i])))) * 180 / Math.PI); seamP = Math.max(seamP, b.position.distanceTo(p0[i])); });
   let sockPos = null;
   if (sock) { mixer.setTime(clip.duration * 0.25); scene.updateMatrixWorld(true); sockPos = sock.getWorldPosition(new THREE.Vector3()).toArray().map(mm); }
   out.anim[clip.name] = { duration: clip.duration, tracks: clip.tracks.length, min_y_mm: mm(minY), lowest: low, loop_seam_deg: +seam.toFixed(3), loop_seam_mm: mm(seamP), finite, socket_at_quarter_mm: sockPos };

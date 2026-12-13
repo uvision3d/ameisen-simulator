@@ -165,7 +165,7 @@
      0.739
     ]
    },
-   "loop_seam_deg": 0.037,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -187,7 +187,7 @@
      1.473
     ]
    },
-   "loop_seam_deg": 0.048,
+   "loop_seam_deg": 0.001,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -209,7 +209,7 @@
      -1.998
     ]
    },
-   "loop_seam_deg": 0.036,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -231,7 +231,7 @@
      -1.969
     ]
    },
-   "loop_seam_deg": 0.034,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -253,7 +253,7 @@
      -1.967
     ]
    },
-   "loop_seam_deg": 0.052,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -275,7 +275,7 @@
      1.473
     ]
    },
-   "loop_seam_deg": 0.052,
+   "loop_seam_deg": 0,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
