@@ -186,7 +186,7 @@ def bake_textures(hi, lo):
     nv = n.reshape(OUT_RES, f, OUT_RES, f, 3).mean(axis=(1, 3))
     nv /= np.maximum(np.linalg.norm(nv, axis=-1, keepdims=True), 1e-6)
     nv[..., 2] = np.abs(nv[..., 2])
-    paths['worker_normal.jpg'] = save_webp(nv * 0.5 + 0.5, os.path.join(TEX, p + 'normal.webp'), 92)
+    paths['worker_normal.jpg'] = save_webp(nv * 0.5 + 0.5, os.path.join(TEX, p + 'normal.webp'), 86)
     for k in ('basecolor', 'orm', 'normal'):
         bpy.data.images.remove(bpy.data.images['lod_' + k])
     bpy.data.materials.remove(tmat); bpy.data.materials.remove(emat)

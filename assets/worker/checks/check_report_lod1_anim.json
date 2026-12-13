@@ -1,0 +1,344 @@
+{
+ "errors": [],
+ "warnings": [],
+ "info": {
+  "verts": 776,
+  "faces": 894,
+  "triangles": 1400,
+  "islands": 38,
+  "flipped_islands": 0,
+  "bones": 24,
+  "rest_contact_pairs": 37,
+  "lod": 1,
+  "head_width_mm(with eyes)": 0.831,
+  "head_capsule_width_mm": 0.834,
+  "head_length_mm": 0.909,
+  "mesosoma_length_mm": 1.32,
+  "mesosoma_width_mm": 0.6,
+  "mesosoma_height_mm": 0.555,
+  "gaster_length_mm": 1.408,
+  "gaster_width_mm": 1.045,
+  "gaster_height_mm": 0.764,
+  "total_length_mandible_to_gaster_mm": 4.01,
+  "overall_bbox_mm": [
+   -1.88,
+   -3.45,
+   0.01,
+   1.88,
+   1.95,
+   1.13
+  ],
+  "min_z_mm": 0.0053,
+  "min_z_gaster": 0.365,
+  "min_z_mesosoma": 0.481,
+  "min_z_head_capsule": 0.407,
+  "min_z_flagellomere": 0.181,
+  "foot_min_z_L1": 0.0053,
+  "foot_min_z_L2": 0.0055,
+  "foot_min_z_L3": 0.0058,
+  "foot_min_z_R1": 0.0053,
+  "foot_min_z_R2": 0.0055,
+  "foot_min_z_R3": 0.0058,
+  "centre_of_mass_mm": [
+   0.0,
+   0.085,
+   0.698
+  ]
+ },
+ "animations": {
+  "antennate_joints": [
+   [
+    "scape_L",
+    "flagellomere_g1_L",
+    0.0039,
+    80
+   ],
+   [
+    "scape_R",
+    "flagellomere_g1_R",
+    0.0039,
+    45
+   ],
+   [
+    "head_capsule",
+    "scape_R",
+    0.0021,
+    30
+   ],
+   [
+    "head_capsule",
+    "scape_L",
+    0.0018,
+    70
+   ],
+   [
+    "tibia_L3",
+    "tarsus_L3",
+    0.0004,
+    0
+   ],
+   [
+    "tibia_R3",
+    "tarsus_R3",
+    0.0004,
+    0
+   ]
+  ],
+  "antennate": {
+   "frames": [
+    0,
+    90
+   ],
+   "min_z_mm": 0.0053,
+   "lowest": "tarsus_L1@0",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "carry_joints": [
+   [
+    "mesosoma",
+    "coxa_L3",
+    0.0147,
+    0
+   ],
+   [
+    "mesosoma",
+    "coxa_R3",
+    0.0136,
+    5
+   ],
+   [
+    "mesosoma",
+    "coxa_L2",
+    0.0061,
+    5
+   ],
+   [
+    "mesosoma",
+    "coxa_R2",
+    0.0055,
+    0
+   ],
+   [
+    "femur_R1",
+    "tibia_R1",
+    0.0053,
+    0
+   ],
+   [
+    "femur_L1",
+    "tibia_L1",
+    0.0041,
+    5
+   ]
+  ],
+  "carry": {
+   "frames": [
+    0,
+    12
+   ],
+   "min_z_mm": 0.0053,
+   "lowest": "tarsus_R1@0",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "dig_joints": [
+   [
+    "femur_L1",
+    "tibia_L1",
+    0.008,
+    25
+   ],
+   [
+    "femur_R1",
+    "tibia_R1",
+    0.0052,
+    0
+   ],
+   [
+    "scape_R",
+    "flagellomere_g1_R",
+    0.004,
+    55
+   ],
+   [
+    "scape_L",
+    "flagellomere_g1_L",
+    0.0039,
+    15
+   ],
+   [
+    "mesosoma",
+    "coxa_L1",
+    0.0009,
+    0
+   ],
+   [
+    "mesosoma",
+    "coxa_R2",
+    0.0003,
+    5
+   ]
+  ],
+  "dig": {
+   "frames": [
+    0,
+    60
+   ],
+   "min_z_mm": 0.0053,
+   "lowest": "tarsus_L1@0",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "groom_joints": [
+   [
+    "femur_L1",
+    "tibia_L1",
+    0.0129,
+    75
+   ],
+   [
+    "tibia_L1",
+    "tarsus_L1",
+    0.0066,
+    10
+   ],
+   [
+    "head_capsule",
+    "scape_R",
+    0.0013,
+    50
+   ],
+   [
+    "mesosoma",
+    "coxa_L1",
+    0.0013,
+    10
+   ],
+   [
+    "scape_R",
+    "flagellomere_g1_R",
+    0.0013,
+    40
+   ],
+   [
+    "mesosoma",
+    "coxa_L3",
+    0.001,
+    20
+   ]
+  ],
+  "groom": {
+   "frames": [
+    0,
+    90
+   ],
+   "min_z_mm": 0.0052,
+   "lowest": "tarsus_R1@1",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "idle_joints": [
+   [
+    "scape_L",
+    "flagellomere_g1_L",
+    0.0021,
+    0
+   ],
+   [
+    "scape_R",
+    "flagellomere_g1_R",
+    0.0019,
+    105
+   ],
+   [
+    "head_capsule",
+    "scape_L",
+    0.0014,
+    105
+   ],
+   [
+    "head_capsule",
+    "scape_R",
+    0.0012,
+    60
+   ],
+   [
+    "mesosoma",
+    "coxa_L3",
+    0.0005,
+    35
+   ],
+   [
+    "mesosoma",
+    "coxa_L2",
+    0.0003,
+    35
+   ]
+  ],
+  "idle": {
+   "frames": [
+    0,
+    120
+   ],
+   "min_z_mm": 0.0053,
+   "lowest": "tarsus_L1@53",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "walk_joints": [
+   [
+    "mesosoma",
+    "coxa_L3",
+    0.0148,
+    0
+   ],
+   [
+    "mesosoma",
+    "coxa_R3",
+    0.0137,
+    5
+   ],
+   [
+    "femur_R1",
+    "tibia_R1",
+    0.009,
+    0
+   ],
+   [
+    "femur_L1",
+    "tibia_L1",
+    0.0075,
+    5
+   ],
+   [
+    "mesosoma",
+    "coxa_L2",
+    0.0065,
+    5
+   ],
+   [
+    "mesosoma",
+    "coxa_R2",
+    0.006,
+    0
+   ]
+  ],
+  "walk": {
+   "frames": [
+    0,
+    12
+   ],
+   "min_z_mm": 0.0053,
+   "lowest": "tarsus_R1@0",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  }
+ }
+}

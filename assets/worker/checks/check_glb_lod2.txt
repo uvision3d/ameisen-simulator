@@ -1,0 +1,280 @@
+ERROR antennate: loop seam 1.069 deg / 0 mm
+ERROR carry: loop seam 0.925 deg / 0 mm
+ERROR dig: loop seam 1.013 deg / 0 mm
+ERROR groom: loop seam 0.801 deg / 0 mm
+ERROR idle: loop seam 0.937 deg / 0 mm
+ERROR walk: loop seam 0.909 deg / 0 mm
+{
+ "file": "worker_lod2.glb",
+ "bytes": 108568,
+ "errors": [
+  "antennate: loop seam 1.069 deg / 0 mm",
+  "carry: loop seam 0.925 deg / 0 mm",
+  "dig: loop seam 1.013 deg / 0 mm",
+  "groom: loop seam 0.801 deg / 0 mm",
+  "idle: loop seam 0.937 deg / 0 mm",
+  "walk: loop seam 0.909 deg / 0 mm"
+ ],
+ "warnings": [],
+ "validator": {
+  "errors": 0,
+  "warnings": 1,
+  "infos": 2,
+  "messages": [
+   "NODE_SKINNED_MESH_NON_ROOT: Node with a skinned mesh is not root. Parent transforms will not affect a skinned mesh. @ /nodes/25"
+  ]
+ },
+ "gltf_material": {
+  "name": "Worker_Cuticle",
+  "baseColorTexture": true,
+  "metallicRoughnessTexture": true,
+  "normalTexture": true,
+  "occlusionTexture": true,
+  "images": [
+   "worker_lod2_normal (image/webp, 6462 B)",
+   "worker_lod2_orm (image/webp, 6954 B)",
+   "worker_lod2_basecolor (image/webp, 3844 B)"
+  ]
+ },
+ "extensionsUsed": [
+  "EXT_meshopt_compression",
+  "EXT_texture_webp",
+  "KHR_mesh_quantization"
+ ],
+ "triangles": 296,
+ "vertices": 485,
+ "bones": [
+  "mesosoma",
+  "head",
+  "scape_L",
+  "funiculus_L",
+  "scape_R",
+  "funiculus_R",
+  "femur_L1",
+  "tibia_L1",
+  "tarsus_L1",
+  "femur_R1",
+  "tibia_R1",
+  "tarsus_R1",
+  "femur_L2",
+  "tibia_L2",
+  "tarsus_L2",
+  "femur_R2",
+  "tibia_R2",
+  "tarsus_R2",
+  "femur_L3",
+  "tibia_L3",
+  "tarsus_L3",
+  "femur_R3",
+  "tibia_R3",
+  "tarsus_R3"
+ ],
+ "clips": [
+  {
+   "name": "antennate",
+   "duration": 3,
+   "tracks": 29
+  },
+  {
+   "name": "carry",
+   "duration": 0.4,
+   "tracks": 29
+  },
+  {
+   "name": "dig",
+   "duration": 2,
+   "tracks": 29
+  },
+  {
+   "name": "groom",
+   "duration": 3,
+   "tracks": 29
+  },
+  {
+   "name": "idle",
+   "duration": 4,
+   "tracks": 29
+  },
+  {
+   "name": "walk",
+   "duration": 0.4,
+   "tracks": 29
+  }
+ ],
+ "material": {
+  "name": "Worker_Cuticle",
+  "type": "MeshStandardMaterial",
+  "maps": []
+ },
+ "attributes": {
+  "normal": "Int8Array (normalized)",
+  "tangent": "Int8Array (normalized)",
+  "skinIndex": "Uint8Array",
+  "position": "Int16Array (normalized)",
+  "uv": "Uint16Array (normalized)",
+  "skinWeight": "Uint8Array (normalized)"
+ },
+ "bind_box_mm": {
+  "min": [
+   -1.872,
+   0.022,
+   -1.944
+  ],
+  "max": [
+   1.872,
+   1.099,
+   3.445
+  ]
+ },
+ "forward_axis": "+Z",
+ "load_socket": {
+  "parent": "head",
+  "rest_pos_mm": [
+   0,
+   0.229,
+   2.311
+  ],
+  "forward_world": [
+   0,
+   -0.259,
+   0.966
+  ]
+ },
+ "max_bytes": 120000,
+ "anim": {
+  "antennate": {
+   "duration": 3,
+   "tracks": 29,
+   "min_y_mm": 0.022,
+   "lowest": {
+    "t": 0.167,
+    "vertex": 366,
+    "pos_mm": [
+     1.872,
+     0.022,
+     0.772
+    ]
+   },
+   "loop_seam_deg": 1.069,
+   "loop_seam_mm": 0,
+   "finite": true,
+   "socket_at_quarter_mm": [
+    0.102,
+    0.434,
+    2.412
+   ]
+  },
+  "carry": {
+   "duration": 0.4000000059604645,
+   "tracks": 29,
+   "min_y_mm": 0.022,
+   "lowest": {
+    "t": 0,
+    "vertex": 290,
+    "pos_mm": [
+     1.205,
+     0.022,
+     2.745
+    ]
+   },
+   "loop_seam_deg": 0.925,
+   "loop_seam_mm": 0,
+   "finite": true,
+   "socket_at_quarter_mm": [
+    0.039,
+    0.65,
+    2.421
+   ]
+  },
+  "dig": {
+   "duration": 2,
+   "tracks": 29,
+   "min_y_mm": 0.022,
+   "lowest": {
+    "t": 1.9,
+    "vertex": 326,
+    "pos_mm": [
+     -1.145,
+     0.022,
+     2.15
+    ]
+   },
+   "loop_seam_deg": 1.013,
+   "loop_seam_mm": 0,
+   "finite": true,
+   "socket_at_quarter_mm": [
+    0.037,
+    0.039,
+    2.251
+   ]
+  },
+  "groom": {
+   "duration": 3,
+   "tracks": 29,
+   "min_y_mm": 0.009,
+   "lowest": {
+    "t": 0.5,
+    "vertex": 404,
+    "pos_mm": [
+     -1.855,
+     0.009,
+     0.789
+    ]
+   },
+   "loop_seam_deg": 0.801,
+   "loop_seam_mm": 0,
+   "finite": true,
+   "socket_at_quarter_mm": [
+    -0.227,
+    0.162,
+    2.238
+   ]
+  },
+  "idle": {
+   "duration": 4,
+   "tracks": 29,
+   "min_y_mm": 0.01,
+   "lowest": {
+    "t": 2.5,
+    "vertex": 366,
+    "pos_mm": [
+     1.872,
+     0.01,
+     0.765
+    ]
+   },
+   "loop_seam_deg": 0.937,
+   "loop_seam_mm": 0,
+   "finite": true,
+   "socket_at_quarter_mm": [
+    0.052,
+    0.253,
+    2.324
+   ]
+  },
+  "walk": {
+   "duration": 0.4000000059604645,
+   "tracks": 29,
+   "min_y_mm": 0.022,
+   "lowest": {
+    "t": 0.3,
+    "vertex": 326,
+    "pos_mm": [
+     -1.205,
+     0.022,
+     2.108
+    ]
+   },
+   "loop_seam_deg": 0.909,
+   "loop_seam_mm": 0,
+   "finite": true,
+   "socket_at_quarter_mm": [
+    0.025,
+    0.234,
+    2.319
+   ]
+  }
+ },
+ "length_mm": 5.389
+}
+FAILED (6 errors)

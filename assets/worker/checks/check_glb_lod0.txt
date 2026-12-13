@@ -1,6 +1,6 @@
 {
  "file": "worker_lod0.glb",
- "bytes": 1747420,
+ "bytes": 1501940,
  "errors": [],
  "warnings": [],
  "validator": {
@@ -83,32 +83,32 @@
   {
    "name": "antennate",
    "duration": 3,
-   "tracks": 105
+   "tracks": 51
   },
   {
    "name": "carry",
    "duration": 0.4,
-   "tracks": 105
+   "tracks": 51
   },
   {
    "name": "dig",
    "duration": 2,
-   "tracks": 105
+   "tracks": 51
   },
   {
    "name": "groom",
    "duration": 3,
-   "tracks": 105
+   "tracks": 51
   },
   {
    "name": "idle",
    "duration": 4,
-   "tracks": 105
+   "tracks": 51
   },
   {
    "name": "walk",
    "duration": 0.4,
-   "tracks": 105
+   "tracks": 51
   }
  ],
  "material": {
@@ -154,18 +154,18 @@
  "anim": {
   "antennate": {
    "duration": 3,
-   "tracks": 105,
+   "tracks": 51,
    "min_y_mm": -0.001,
    "lowest": {
-    "t": 0.033,
-    "vertex": 11106,
+    "t": 0.067,
+    "vertex": 11148,
     "pos_mm": [
-     1.903,
+     1.919,
      -0.001,
-     0.801
+     0.739
     ]
    },
-   "loop_seam_deg": 0.049,
+   "loop_seam_deg": 0.037,
    "loop_seam_mm": 0,
    "finite": true,
    "socket_at_quarter_mm": [
@@ -176,15 +176,15 @@
   },
   "carry": {
    "duration": 0.4000000059604645,
-   "tracks": 105,
+   "tracks": 51,
    "min_y_mm": -0.001,
    "lowest": {
-    "t": 0.2,
-    "vertex": 9395,
+    "t": 0,
+    "vertex": 10326,
     "pos_mm": [
-     1.262,
+     -1.264,
      -0.001,
-     1.476
+     1.473
     ]
    },
    "loop_seam_deg": 0.048,
@@ -198,7 +198,7 @@
   },
   "dig": {
    "duration": 2,
-   "tracks": 105,
+   "tracks": 51,
    "min_y_mm": -0.001,
    "lowest": {
     "t": 0,
@@ -220,15 +220,15 @@
   },
   "groom": {
    "duration": 3,
-   "tracks": 105,
+   "tracks": 51,
    "min_y_mm": -0.001,
    "lowest": {
-    "t": 0.533,
-    "vertex": 12779,
+    "t": 2.933,
+    "vertex": 13618,
     "pos_mm": [
-     1.586,
+     -1.64,
      -0.001,
-     -1.998
+     -1.969
     ]
    },
    "loop_seam_deg": 0.034,
@@ -242,15 +242,15 @@
   },
   "idle": {
    "duration": 4,
-   "tracks": 105,
+   "tracks": 51,
    "min_y_mm": -0.001,
    "lowest": {
-    "t": 2.367,
-    "vertex": 13618,
+    "t": 3.333,
+    "vertex": 12742,
     "pos_mm": [
-     -1.64,
+     1.642,
      -0.001,
-     -1.969
+     -1.967
     ]
    },
    "loop_seam_deg": 0.052,
@@ -264,15 +264,15 @@
   },
   "walk": {
    "duration": 0.4000000059604645,
-   "tracks": 105,
+   "tracks": 51,
    "min_y_mm": -0.001,
    "lowest": {
-    "t": 0.2,
-    "vertex": 9395,
+    "t": 0,
+    "vertex": 10326,
     "pos_mm": [
-     1.262,
+     -1.264,
      -0.001,
-     1.476
+     1.473
     ]
    },
    "loop_seam_deg": 0.052,

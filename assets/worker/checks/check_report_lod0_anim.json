@@ -48,14 +48,14 @@
  "animations": {
   "antennate_joints": [
    [
-    "femur_L1",
-    "tibia_L1",
+    "femur_R1",
+    "tibia_R1",
     0.003,
     0
    ],
    [
-    "femur_R1",
-    "tibia_R1",
+    "femur_L1",
+    "tibia_L1",
     0.003,
     0
    ],
@@ -75,13 +75,13 @@
     "head_capsule",
     "radicle_R",
     0.001,
-    35
+    30
    ],
    [
     "head_capsule",
     "radicle_L",
     0.001,
-    20
+    25
    ]
   ],
   "antennate": {
@@ -188,7 +188,7 @@
     60
    ],
    "min_z_mm": -0.0006,
-   "lowest": "claw_R2_-1@1",
+   "lowest": "claw_R2_1@3",
    "loop_seam_mm": 0.0,
    "contact_depth_mm": {},
    "penetrations": {}
@@ -274,7 +274,7 @@
     "scape_L",
     "flagellomere1_L",
     0.001,
-    115
+    55
    ],
    [
     "femur_R1",

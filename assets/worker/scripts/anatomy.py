@@ -176,10 +176,12 @@ def mandible(s):
     k = MAND_S
     O = Vector(MAND_O)
     Bb = Vector((0.135, -0.925))
+    if LOD == 2:                             # coarse head capsule: base sits deeper in the head
+        O += Vector((-0.02, 0.07)); Bb += Vector((0.0, 0.07))
     Ap = Vector((MAND_APEX.x, MAND_APEX.y))
     ctrl = Vector((0.275, -1.07))
     outline = []
-    n_ext = {0: 9, 1: 3, 2: 2}[LOD]
+    n_ext = {0: 9, 1: 3, 2: 1}[LOD]          # LOD2: plain triangle
     for i in range(n_ext):
         t = i / n_ext
         outline.append((1 - t) ** 2 * O + 2 * (1 - t) * t * ctrl + t * t * Ap)
@@ -276,7 +278,7 @@ def build_antenna(s, socket, parts, bones):
     if LOD:      # one tube for the whole funiculus
         prof = [(0, 0.013), (0.04, 0.026), (0.5, 0.028), (0.85, 0.033), (0.95, 0.03), (1.0, 0.008)]
         local.append(segment('flagellomere_g1_' + sn, pts[0], pts[-1], lambda t: interp(prof, t), 'funiculus_' + sn,
-                             nv=6, nu=8, ext0=0.015, ext1=0.0, mask=APP, lod={1: (4, 4), 2: (3, 1)}))
+                             nv=6, nu=8, ext0=0.015 if LOD == 1 else 0.04, ext1=0.0, mask=APP, lod={1: (4, 4), 2: (3, 1)}))
     for k in (range(0) if LOD else range(len(FUNI_LEN))):
         r = 0.025 + 0.012 * (k / 10.0)
         if k == 0:
@@ -339,9 +341,11 @@ def build_mesosoma(parts):
             return math.sqrt(max(0.0, 1 - (1 - (1 - u) / e) ** 2))
         return 1.0
 
+    y0 = MESO_Y0 - (0.12 if LOD == 2 else 0.0)     # LOD2 has no neck: the pronotum reaches into the head
+
     def f(u, v):
-        y = MESO_Y0 + u * (MESO_Y1 - MESO_Y0)
-        zt, zb, hw = meso_section(y)
+        y = y0 + u * (MESO_Y1 - y0)
+        zt, zb, hw = meso_section(max(y, MESO_Y0))
         zm = zb + 0.45 * (zt - zb)
         c = cap(u)
         cv, sv = math.cos(v), math.sin(v)
@@ -404,7 +408,7 @@ def build_petiole(parts):
         y += 0.22 - (z - zb) * lean
         return Vector((x, y, z))
 
-    verts, faces, params = grid_solid(f, uspace(14, ends=0.3), 18, lod={1: (6, 4), 2: (4, 2)})
+    verts, faces, params = grid_solid(f, uspace(14, ends=0.3), 18, lod={1: (6, 4), 2: (4, 1)})
     scale = Part('petiole_scale', verts, faces, bone=bone, kind='petiole').set_mask(BODY)
     parts.append(scale)
     surf = Surface(scale)
@@ -542,6 +546,7 @@ def build_leg(i, s, parts, bones):
     fb = 'femur_' + sn                       # LOD1/2: coxa + trochanter + femur on one bone
     cb = 'coxa_' + sn if LOD == 0 else fb
     l2 = LOD == 2
+    xo = {0: 0.0, 1: 0.03, 2: 0.04}[LOD]     # coarse LOD tubes: longer joint overlap (no gaps at the joints)
     if not l2:
         parts.append(segment('coxa_' + sn, B, C, lambda t: rc * interp([(0, 0.06), (0.12, 0.17), (0.35, 0.20), (0.8, 0.15), (1, 0.05)], t),
                              cb, nv=10, nu=8, ext0=0.03, ext1=0.02, mask=APP, lod={1: (4, 2)}))
@@ -553,18 +558,18 @@ def build_leg(i, s, parts, bones):
     side_up = (up + mirror((1, 0, 0), s) * 0.3).normalized()
     if l2:     # far LOD: coxa + femur as one bipyramid from the coxa base to the knee
         parts.append(segment('femur_' + sn, B, K, lambda t: interp([(0, 0.02), (0.3, 0.07), (1, 0.02)], t),
-                             fb, nv=3, nu=2, ext0=0.0, ext1=0.02, mask=APP, us=[0, 0.3, 1], lod={2: (3, 1)}))
+                             fb, nv=3, nu=2, ext0=0.06, ext1=0.02 + xo, mask=APP, us=[0, 0.3, 1], lod={2: (3, 1)}))
     else:
         parts.append(segment('femur_' + sn, Ptr - fdir * (0.03 if LOD == 0 else 0.10), K,
                              lambda t: interp([(0, 0.015), (0.08, 0.044), (0.35, 0.064), (0.75, 0.056), (0.93, 0.045), (1, 0.015)], t),
-                             fb, nv=8, nu=10, ext1=0.03, flat=0.82, up=side_up, mask=APP, lod={1: (5, 3)}))
+                             fb, nv=8, nu=10, ext1=0.03 + xo, flat=0.82, up=side_up, mask=APP, lod={1: (5, 3)}))
     tprof = [(0, 0.015), (0.07, 0.032), (0.5, 0.038), (0.92, 0.045), (1, 0.015)]
     if l2:
         parts.append(segment('tibia_' + sn, K, A, lambda t: interp([(0, 0.02), (0.5, 0.045), (1, 0.02)], t),
-                             'tibia_' + sn, nv=3, nu=2, ext0=0.03, ext1=0.02, mask=APP, us=[0, 0.5, 1], lod={2: (3, 1)}))
+                             'tibia_' + sn, nv=3, nu=2, ext0=0.03 + xo, ext1=0.02, mask=APP, us=[0, 0.5, 1], lod={2: (3, 1)}))
     else:
         parts.append(segment('tibia_' + sn, K, A, lambda t: interp(tprof, t), 'tibia_' + sn, nv=8, nu=8,
-                             ext0=0.025, ext1=0.015, mask=APP, bend=lambda t: (0, 0.015 * math.sin(math.pi * t)),
+                             ext0=0.025 + xo, ext1=0.015, mask=APP, bend=lambda t: (0, 0.015 * math.sin(math.pi * t)),
                              lod={1: (4, 3)}))
     if LOD:
         return lod_tarsus(i, s, sn, g, parts, bones)
@@ -641,9 +646,9 @@ def lod_tarsus(i, s, sn, g, parts, bones):
     up = Vector((0, 0, 1))
     if LOD == 2:
         parts.append(segment('tarsus_' + sn, A, T, lambda t: interp([(0, 0.015), (0.3, 0.03), (1, 0.012)], t),
-                             'tarsus_' + sn, nv=3, nu=2, ext0=0.02, ext1=0.0, mask=APP, us=[0, 0.3, 1], lod={2: (3, 1)}))
+                             'tarsus_' + sn, nv=3, nu=2, ext0=0.06, ext1=0.0, mask=APP, us=[0, 0.3, 1], lod={2: (3, 1)}))
     else:
-        ext0, ext1 = 0.025, 0.01
+        ext0, ext1 = 0.055, 0.01
         axis = T - A
         Lax = axis.length
         M = frame_from_axis(A, axis, up)
@@ -709,4 +714,23 @@ def build():
     for i in (1, 2, 3):
         for s in (1, -1):
             legs['%s%d' % (side_name(s), i)] = build_leg(i, s, parts, bones)
+    if LOD:
+        mirror_right(parts)
     return parts, bones, legs
+
+
+def mirror_right(parts):
+    """LOD1/2: make every right-side part the exact mirror image of its left twin. The coarse
+    3- and 4-sided tubes are otherwise not mirror-symmetric (cross-section orientation and quad
+    diagonals follow the local frame), which left small gaps at some right-side joints."""
+    by_name = {p.name: p for p in parts}
+    for p in parts:
+        if '_R' not in p.name:
+            continue
+        q = by_name.get(p.name.replace('_R', '_L'))
+        if q is None or len(q.verts) != len(p.verts):
+            continue
+        p.verts = [Vector((-v.x, v.y, v.z)) for v in q.verts]
+        p.faces = [tuple(reversed(f)) for f in q.faces]
+        p.mask, p.mask2 = list(q.mask), list(q.mask2)
+        p.fix_orientation()
