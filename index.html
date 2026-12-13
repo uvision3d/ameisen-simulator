@@ -2153,10 +2153,23 @@ function syncMesh(o, geo, mat, scale) {
   if (o.mesh.material !== mat) o.mesh.material = mat;
   o.mesh.position.lerp(gpos(o, _v), 0.5); if (scale) o.mesh.scale.setScalar(scale);
 }
+// body frame for the queen model: head along the walking direction, belly towards the sand she walks on (floor, side wall of a shaft);
+// in a shaft with sand on both sides or out in the open she climbs with her back to the viewer (belly to the back)
+const _qF = new THREE.Vector3(), _qU = new THREE.Vector3(), _qX = new THREE.Vector3(), _qM = new THREE.Matrix4(), _qQ = new THREE.Quaternion();
+function orientOnSurface(a) {
+  const x = Math.round(a.x), y = Math.round(a.y), z = Math.round(a.z); _qU.set(0, 0, 0);
+  for (const f of FACES) if (f[2] === 0 && isSolid(x + f[0], y + f[1], z)) _qU.x -= f[0], _qU.y -= f[1]; // the glass panes (z) do not count
+  _qF.copy(a.look).normalize();
+  if (_qU.lengthSq() === 0 || Math.abs(_qU.normalize().dot(_qF)) > 0.9) _qU.set(0, 0, 1);
+  a.qUp = (a.qUp || _qU.clone()).lerp(_qU, 0.15);
+  _qU.copy(a.qUp).addScaledVector(_qF, -a.qUp.dot(_qF)); if (_qU.lengthSq() < 1e-6) return; _qU.normalize();
+  _qX.crossVectors(_qU, _qF); _qM.makeBasis(_qX, _qU, _qF); _qQ.setFromRotationMatrix(_qM);
+  a.mesh.quaternion.slerp(_qQ, 0.3);
+}
 function antsDraw(dt = 0) {
   queen3dUpdate(COL.queen, dt);
   for (const a of ants) {
-    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { a.mesh.position.lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); a.look.y = 0; if (a.look.lengthSq() > 1e-4) a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); continue; } // the model stays upright
+    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { a.mesh.position.lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) orientOnSurface(a); continue; } // the model follows slopes and climbs walls
     syncMesh(a, a.queen ? G.queen : G.ant, a.dead ? (a.sporing ? mouldMat : deadMat) : a.queen ? queenMat : antMat);
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
     if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } // body along the walking direction
