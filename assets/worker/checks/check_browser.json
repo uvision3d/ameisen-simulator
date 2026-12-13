@@ -1,0 +1,266 @@
+{
+ "pages": {
+  "glb_load": {
+   "url": "/__test.html",
+   "status": {
+    "ready": true,
+    "errors": [],
+    "files": {
+     "worker_lod0.glb": {
+      "triangles": 14636,
+      "bones": 48,
+      "maps": [
+       "map",
+       "normalMap",
+       "roughnessMap",
+       "metalnessMap",
+       "aoMap"
+      ],
+      "images": [
+       "1024x1024",
+       "1024x1024",
+       "1024x1024",
+       "1024x1024",
+       "1024x1024"
+      ],
+      "socket": true,
+      "clips": {
+       "antennate": {
+        "duration": 3,
+        "tracks": 51,
+        "finite": true,
+        "minY_mm": -0.0005
+       },
+       "carry": {
+        "duration": 0.4,
+        "tracks": 51,
+        "finite": true,
+        "minY_mm": -0.0047
+       },
+       "dig": {
+        "duration": 2,
+        "tracks": 51,
+        "finite": true,
+        "minY_mm": -0.0005
+       },
+       "groom": {
+        "duration": 3,
+        "tracks": 51,
+        "finite": true,
+        "minY_mm": -0.0005
+       },
+       "idle": {
+        "duration": 4,
+        "tracks": 51,
+        "finite": true,
+        "minY_mm": -0.0005
+       },
+       "walk": {
+        "duration": 0.4,
+        "tracks": 51,
+        "finite": true,
+        "minY_mm": -0.0049
+       }
+      }
+     },
+     "worker_lod1.glb": {
+      "triangles": 1400,
+      "bones": 24,
+      "maps": [
+       "map",
+       "normalMap",
+       "roughnessMap",
+       "metalnessMap",
+       "aoMap"
+      ],
+      "images": [
+       "256x256",
+       "256x256",
+       "256x256",
+       "256x256",
+       "256x256"
+      ],
+      "socket": true,
+      "clips": {
+       "antennate": {
+        "duration": 3,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0055
+       },
+       "carry": {
+        "duration": 0.4,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0035
+       },
+       "dig": {
+        "duration": 2,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0046
+       },
+       "groom": {
+        "duration": 3,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0052
+       },
+       "idle": {
+        "duration": 4,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0042
+       },
+       "walk": {
+        "duration": 0.4,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0035
+       }
+      }
+     },
+     "worker_lod2.glb": {
+      "triangles": 296,
+      "bones": 24,
+      "maps": [
+       "map",
+       "normalMap",
+       "roughnessMap",
+       "metalnessMap",
+       "aoMap"
+      ],
+      "images": [
+       "128x128",
+       "128x128",
+       "128x128",
+       "128x128",
+       "128x128"
+      ],
+      "socket": true,
+      "clips": {
+       "antennate": {
+        "duration": 3,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.022
+       },
+       "carry": {
+        "duration": 0.4,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0171
+       },
+       "dig": {
+        "duration": 2,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0207
+       },
+       "groom": {
+        "duration": 3,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0213
+       },
+       "idle": {
+        "duration": 4,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.02
+       },
+       "walk": {
+        "duration": 0.4,
+        "tracks": 29,
+        "finite": true,
+        "minY_mm": 0.0173
+       }
+      }
+     }
+    },
+    "gl": {
+     "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+     "renderer": "WebKit WebGL",
+     "glError": 0
+    }
+   },
+   "console": []
+  },
+  "vat_300": {
+   "url": "/vat/example.html?n=300",
+   "status": {
+    "ready": true,
+    "errors": [],
+    "info": {
+     "ants": 300,
+     "drawCalls": 3,
+     "triangles": 430502,
+     "vatTexture": "1690x144 RGBA16UI",
+     "carriers": 75
+    }
+   },
+   "console": []
+  },
+  "vat_compare_walk": {
+   "url": "/vat/example.html?compare=1&clip=walk&t=0.13",
+   "status": {
+    "ready": true,
+    "errors": [],
+    "info": {
+     "ants": 1,
+     "drawCalls": 3,
+     "triangles": 2802,
+     "vatTexture": "1690x144 RGBA16UI",
+     "carriers": 0
+    }
+   },
+   "console": []
+  },
+  "vat_compare_dig": {
+   "url": "/vat/example.html?compare=1&clip=dig&t=0.13",
+   "status": {
+    "ready": true,
+    "errors": [],
+    "info": {
+     "ants": 1,
+     "drawCalls": 3,
+     "triangles": 2802,
+     "vatTexture": "1690x144 RGBA16UI",
+     "carriers": 0
+    }
+   },
+   "console": []
+  },
+  "vat_compare_carry": {
+   "url": "/vat/example.html?compare=1&clip=carry&t=0.13",
+   "status": {
+    "ready": true,
+    "errors": [],
+    "info": {
+     "ants": 1,
+     "drawCalls": 3,
+     "triangles": 2802,
+     "vatTexture": "1690x144 RGBA16UI",
+     "carriers": 0
+    }
+   },
+   "console": []
+  },
+  "vat_compare_idle": {
+   "url": "/vat/example.html?compare=1&clip=idle&t=0.13",
+   "status": {
+    "ready": true,
+    "errors": [],
+    "info": {
+     "ants": 1,
+     "drawCalls": 3,
+     "triangles": 2802,
+     "vatTexture": "1690x144 RGBA16UI",
+     "carriers": 0
+    }
+   },
+   "console": []
+  }
+ },
+ "errors": []
+}
