@@ -140,9 +140,9 @@ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.6;
 
 const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 60);
-camera.position.set(1.55, 1.55, 4.4);
+camera.position.set(1.55, 1.265, 4.4);
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 0.745, 0); // middle of the terrarium (total height 1.485)
+controls.target.set(0, 0.46, 0); // middle of the terrarium (total height 0.919)
 // left: rotate, middle or right button: pan, wheel: zoom; touch: one finger rotates, two fingers zoom and pan
 controls.mouseButtons = {LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN};
 controls.touches = {ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN};
@@ -170,8 +170,8 @@ scene.add(sun, sun.target);
 scene.add(new THREE.HemisphereLight(0xf3f6ff, 0x8a6a55, 0.35));
 const rim = new THREE.DirectionalLight(0xdde8ff, 0.9); rim.position.set(3, 2.6, -3); scene.add(rim);
 
-// ---------- dimensions (1 unit ≈ 12 cm, 18 cm high; inside depth 15 mm so the ants' work stays visible) ----------
-const W = 1.0, D = 0.154, T = 0.014, HL = 0.8, FH = 0.075, HU = 0.54, LH = 0.07, LIP = 0.024; // 30 % lower than the first version (less sand to simulate)
+// ---------- dimensions (1 unit ≈ 12 cm, about 11 cm high; inside depth 15 mm so the ants' work stays visible) ----------
+const W = 1.0, D = 0.154, T = 0.014, HL = 0.44, FH = 0.075, HU = 0.334, LH = 0.07, LIP = 0.024; // tank and sand 40 % lower than the 18 cm version (less sand to simulate)
 const innerW = W - 2 * T, totalH = HL + FH + HU + LH, CY = totalH / 2;
 const Y0 = HL + FH; // upper chamber floor
 
@@ -231,7 +231,7 @@ for (const m of [lid]) { m.castShadow = m.receiveShadow = true; terr.add(m); }
 
 // ---------- voxel sand volume (lower chamber), rendered by raymarching a 3D texture ----------
 // one continuous sand body: lower chamber, through the middle frame, up to the surface of the upper chamber, plus air above
-const BH = 0.2, SAND_TOP = Y0 + BH, AIR = 0.26;
+const BH = 0.135, SAND_TOP = Y0 + BH, AIR = 0.156; // sand column 76 mm (was 127 mm)
 // voxel edge length in mm (1 unit = 120 mm); chosen in the developer menu, remembered per browser
 const VOX_OPTS = [1.4, 0.9, 0.7, 0.45, 0.35];
 let voxMM = isMobile ? 0.7 : 0.45;

@@ -7,7 +7,7 @@ Interaktives 3D-Ameisenterrarium in einer einzigen Datei: `index.html` (three.js
 Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B1VZsFo (Slug `49b36ffa-079c-451d-8132-cecf9916d9a2`).
 
 ## Aufbau von index.html
-- Szene: ein durchgehender Acrylbehälter (12 cm breit, ca. 18 cm hoch, 1,5 cm Innentiefe), weißer Deckel, Luftpflanze, Lavastein. 1 Einheit = 120 mm.
+- Szene: ein durchgehender Acrylbehälter (12 cm breit, ca. 11 cm hoch, Sandsäule 7,6 cm, 1,5 cm Innentiefe; seit Dez. 2026 40 % niedriger als die 18-cm-Fassung), weißer Deckel, Luftpflanze, Lavastein. 1 Einheit = 120 mm.
 - Sand startet als glatte, feste Füllung ohne Kammern oder Tunnel und ohne lose Körner (nichts rieselt beim Start). Die Kolonie gräbt ihr Nest selbst.
 - Sand: ein 3D-Voxelgitter vom Boden bis zur Oberfläche der oberen Kammer, darüber Luft. Voxelcode: 0 leer, 1–127 fest (+Farbton), 128–255 lose (+Farbton).
 - Rendering: Box mit `MeshStandardMaterial` + `onBeforeCompile`; der Fragment-Shader raymarcht (DDA) durch das Gitter, berechnet Normalen, AO, Sonnenschatten und schreibt die echte Tiefe (`gl_FragDepth`).
