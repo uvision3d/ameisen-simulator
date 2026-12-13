@@ -81,6 +81,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <label for="phersel" style="margin-top:12px">Pheromone anzeigen</label>
     <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option><option value="M">Revier</option></select>
     <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span><span style="--c:#ffd140">Revier</span></p>
+    <label style="margin-top:12px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="q3din"> Königin als 3D-Modell (Test, lädt neu)</label>
     <dl id="devinfo"></dl>
     <p>Beim Wechsel wird das Terrarium neu befüllt.</p>
     <h3>Kolonie-Monitor</h3>
@@ -234,7 +235,7 @@ const VOX_OPTS = [1.4, 0.9, 0.7, 0.45, 0.35];
 let voxMM = isMobile ? 0.7 : 0.45;
 try { const v = +localStorage.getItem('ameisenfarm-voxel-mm'); if (VOX_OPTS.includes(v)) voxMM = v; } catch (e) {}
 let simGPU = false; // GPU sand physics is switched off for now: the CPU simulation carries weight, cohesion and rigid bodies
-{ const m = location.hash.match(/^#vox(\d+)(?:-(gpu|cpu))?$/); if (m && VOX_OPTS.includes(+m[1] / 100)) voxMM = +m[1] / 100; }
+{ const m = location.hash.match(/^#vox(\d+)(?:-(gpu|cpu))?(?:-q3d)?$/); if (m && VOX_OPTS.includes(+m[1] / 100)) voxMM = +m[1] / 100; }
 const VX = Math.round(innerW / (voxMM / 120)), VOX = innerW / VX, VY = Math.floor((SAND_TOP + AIR - T) / VOX), VZ = Math.floor((D - 2 * T) / VOX);
 const VYL = Math.floor((HL - T) / VOX), VYS = Math.floor((SAND_TOP - T) / VOX);
 // GPU mode: z-slices tiled into a near-square 2D atlas that fits the GPU's texture limit
@@ -2021,13 +2022,38 @@ function describeAnt(a) {
 function gpos(o, out) { return out.set((o.x + 0.5) * VOX - volSize.x / 2, T + (o.y + 0.5) * VOX, (o.z + 0.5) * VOX - volSize.z / 2); }
 // visible size: a drop of honey water is ~2.5× its sugar, other food about its own mass in mm³
 const foodR = f => { const v = Math.max(f.mg, 0.01) * (f.type === 'sugar' ? 2.5 : 1); f.r = Math.cbrt(3 * v / (4 * Math.PI)); return f.r; };
+// queen as a rigged 3D model (test: '-q3d' in the hash or the developer menu); LOD1, 4k triangles, meshopt + WebP, ~360 KB
+const Q3D = /q3d/.test(location.hash) || localStorage.getItem('ameisenfarm-q3d') === '1';
+let queen3d = null;
+if (Q3D) (async () => {
+  const [{GLTFLoader}, {MeshoptDecoder}] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+  const ld = new GLTFLoader(); ld.setMeshoptDecoder(MeshoptDecoder);
+  const g = await ld.loadAsync('assets/queen/queen_lod1.glb');
+  const root = g.scene; root.scale.setScalar(1 / 0.120); root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); // metres -> 1 unit = 120 mm, front +Z
+  const holder = new THREE.Group(); holder.add(root);
+  const mixer = new THREE.AnimationMixer(root), act = Object.fromEntries(g.animations.map(c => [c.name, mixer.clipAction(c)]));
+  act.lay.setLoop(THREE.LoopOnce); act.lay.clampWhenFinished = true;
+  queen3d = {holder, mixer, act, cur: null, eggs: -1, layUntil: 0, prev: new THREE.Vector3()};
+})().catch(e => console.warn('Königin-Modell nicht geladen', e));
+function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the clip from the visible speed
+  const Q = queen3d; if (!Q || !a || a.dead) return;
+  if (a.mesh !== Q.holder) { if (a.mesh) terr.remove(a.mesh); a.mesh = Q.holder; a.bit = null; terr.add(Q.holder); gpos(a, Q.holder.position); Q.prev.copy(Q.holder.position); }
+  const v = dt > 0 ? Q.holder.position.distanceTo(Q.prev) * 120 / dt : 0; Q.prev.copy(Q.holder.position); // mm/s on screen
+  if (COL.eggsLaid !== Q.eggs) { if (Q.eggs >= 0) Q.layUntil = performance.now() + 4000; Q.eggs = COL.eggsLaid; }
+  const want = performance.now() < Q.layUntil ? 'lay' : v > 0.6 ? 'walk' : 'idle';
+  if (want !== Q.cur) { const n = Q.act[want].reset().fadeIn(0.25).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.25); Q.cur = want; }
+  if (want === 'walk') Q.act.walk.timeScale = Math.min(3, Math.max(0.3, v / 4.8)); // the clip walks 4.8 mm/s at timeScale 1
+  Q.mixer.update(dt);
+}
 function syncMesh(o, geo, mat, scale) {
   if (!o.mesh) { o.mesh = new THREE.Mesh(geo, mat); o.mesh.castShadow = true; o.mesh.renderOrder = xrayOn() ? 5 : 0; terr.add(o.mesh); gpos(o, o.mesh.position); }
   if (o.mesh.material !== mat) o.mesh.material = mat;
   o.mesh.position.lerp(gpos(o, _v), 0.5); if (scale) o.mesh.scale.setScalar(scale);
 }
-function antsDraw() {
+function antsDraw(dt = 0) {
+  queen3dUpdate(COL.queen, dt);
   for (const a of ants) {
+    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { a.mesh.position.lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); a.look.y = 0; if (a.look.lengthSq() > 1e-4) a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); continue; } // the model stays upright
     syncMesh(a, a.queen ? G.queen : G.ant, a.dead ? (a.sporing ? mouldMat : deadMat) : a.queen ? queenMat : antMat);
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
     if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } // body along the walking direction
@@ -2694,9 +2720,10 @@ stepsIn.addEventListener('input', () => { gpuSteps = +stepsIn.value; stepsOut.te
 function applyDev() {
   const mm = +voxSel.value, mode = simSel.value;
   try { localStorage.setItem('ameisenfarm-voxel-mm', mm); localStorage.setItem('ameisenfarm-sim', mode); } catch (e) {}
-  location.hash = 'vox' + Math.round(mm * 100) + '-' + mode;
+  location.hash = 'vox' + Math.round(mm * 100) + '-' + mode + (Q3D ? '-q3d' : '');
   location.reload();
 }
+$('#q3din').checked = Q3D; $('#q3din').addEventListener('change', e => { localStorage.setItem('ameisenfarm-q3d', e.target.checked ? '1' : '0'); location.hash = location.hash.replace(/-q3d/, '') + (e.target.checked ? '-q3d' : ''); location.reload(); });
 voxSel.addEventListener('change', applyDev); simSel.addEventListener('change', applyDev);
 function devStats(fps) {
   const rows = simGPU ? [['Modus', 'GPU'], ['Raster', `${VX} × ${VY} × ${VZ}`], ['Voxel', nf(VN)], ['Atlas', `${gpu.AW} × ${gpu.AH}`],
@@ -2746,7 +2773,7 @@ function frame(now) {
   volU.uLightObj.value.copy(_l.copy(sun.position).sub(sun.target.position).transformDirection(_inv));
   volU.uNM.value.getNormalMatrix(_mv.multiplyMatrices(camera.matrixWorldInverse, vol.matrixWorld));
   volU.uMVP.value.multiplyMatrices(camera.projectionMatrix, _mv);
-  if (!simGPU) { for (const b of bodies) { if (b.gone) continue; b.mesh.position.lerp(bodyMeshTarget(b, _bt), 0.35); b.mesh.quaternion.slerp(b.q, 0.35); } antsDraw(); uploadVol(); }
+  if (!simGPU) { for (const b of bodies) { if (b.gone) continue; b.mesh.position.lerp(bodyMeshTarget(b, _bt), 0.35); b.mesh.quaternion.slerp(b.q, 0.35); } antsDraw(dt); uploadVol(); }
   renderer.render(scene, camera);
   volReady = true;
   if (!started) { started = true; loadEl.classList.add('done'); }
