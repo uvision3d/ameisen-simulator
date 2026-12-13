@@ -1,0 +1,117 @@
+// Check queen.glb with the Khronos glTF validator and three.js (GLTFLoader + AnimationMixer) in Node.
+// Usage: node check_glb.mjs <queen.glb> [node_modules dir containing three + gltf-validator]
+// (packages: npm i three@0.169.0 gltf-validator  -- in any folder, pass its node_modules path)
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const file = process.argv[2] || 'queen.glb';
+const nm = process.argv[3] || path.resolve('node_modules');
+const imp = (p) => import(pathToFileURL(path.join(nm, p)).href);
+const THREE = await imp('three/build/three.module.js');
+const { GLTFLoader } = await imp('three/examples/jsm/loaders/GLTFLoader.js');
+const vmod = await imp('gltf-validator/index.js');
+const validator = vmod.default ?? vmod;
+
+const buf = fs.readFileSync(file);
+const out = { file, bytes: buf.length, errors: [], warnings: [] };
+const fail = (m) => { out.errors.push(m); console.log('ERROR', m); };
+
+// ---- Khronos validator
+const rep = await validator.validateBytes(new Uint8Array(buf), { maxIssues: 50 });
+out.validator = { errors: rep.issues.numErrors, warnings: rep.issues.numWarnings, infos: rep.issues.numInfos,
+  messages: rep.issues.messages.filter(m => m.severity <= 1).map(m => `${m.code}: ${m.message} @ ${m.pointer}`) };
+if (rep.issues.numErrors) fail('glTF validator errors: ' + rep.issues.numErrors);
+
+// ---- raw glTF JSON: material textures, images, extensions
+const jlen = buf.readUInt32LE(12);
+const gj = JSON.parse(buf.subarray(20, 20 + jlen).toString('utf8'));
+const m0 = gj.materials[0], pbr = m0.pbrMetallicRoughness || {};
+out.gltf_material = { name: m0.name, baseColorTexture: !!pbr.baseColorTexture, metallicRoughnessTexture: !!pbr.metallicRoughnessTexture,
+  normalTexture: !!m0.normalTexture, occlusionTexture: !!m0.occlusionTexture,
+  images: (gj.images || []).map(i => `${i.name} (${i.mimeType}, ${gj.bufferViews[i.bufferView].byteLength} B)`) };
+out.extensionsUsed = gj.extensionsUsed || [];
+for (const k of ['baseColorTexture', 'metallicRoughnessTexture', 'normalTexture', 'occlusionTexture'])
+  if (!out.gltf_material[k]) fail('material lacks ' + k);
+
+// ---- three.js
+globalThis.self = globalThis;   // GLTFLoader expects a browser-ish global; textures are skipped in Node
+const origErr = console.error; let texErr = 0;
+console.error = (...a) => { if (String(a[0]).includes('texture')) { texErr++; return; } origErr(...a); };
+const loader = new GLTFLoader();
+const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+const gltf = await new Promise((res, rej) => loader.parse(ab, '', res, rej));
+console.error = origErr;
+const scene = gltf.scene;
+let skinned = null, tris = 0, verts = 0;
+scene.traverse(o => { if (o.isSkinnedMesh) { skinned = o; } if (o.isMesh) { tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; verts += o.geometry.attributes.position.count; } });
+out.triangles = tris; out.vertices = verts;
+out.bones = skinned ? skinned.skeleton.bones.map(b => b.name) : [];
+out.clips = gltf.animations.map(c => ({ name: c.name, duration: +c.duration.toFixed(4), tracks: c.tracks.length }));
+out.material = skinned && { name: skinned.material.name, type: skinned.material.type,
+  maps: ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'].filter(k => skinned.material[k] !== null && skinned.material[k] !== undefined) };
+out.attributes = skinned && Object.fromEntries(Object.entries(skinned.geometry.attributes).map(([k, a]) => [k, a.array.constructor.name + (a.normalized ? ' (normalized)' : '')]));
+if (!skinned) fail('no skinned mesh');
+
+scene.updateMatrixWorld(true);
+const v = new THREE.Vector3();
+let lowest = null;
+function skinnedBox() {
+  scene.updateMatrixWorld(true);
+  skinned.skeleton.update();
+  const box = new THREE.Box3();
+  lowest = null;
+  const pos = skinned.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    skinned.applyBoneTransform(i, v);
+    v.applyMatrix4(skinned.matrixWorld);
+    if (!lowest || v.y < lowest.y) lowest = { i, y: v.y, p: v.toArray().map(mm) };
+    box.expandByPoint(v);
+  }
+  return box;
+}
+const mm = (x) => +(x * 1000).toFixed(3);
+const rest = skinnedBox();
+out.bind_box_mm = { min: rest.min.toArray().map(mm), max: rest.max.toArray().map(mm) };
+// orientation: mandibles in front (+Z), gaster behind (-Z), up = +Y
+const bone = (n) => skinned.skeleton.bones.find(b => b.name === n);
+const wp = (n) => bone(n).getWorldPosition(new THREE.Vector3());
+const headZ = wp('mandible_L').z, gasterZ = wp('gaster3').z;
+out.forward_axis = headZ > gasterZ ? '+Z' : '-Z';
+if (headZ <= gasterZ) fail('head does not point to +Z');
+if (wp('scape_L').x <= 0) fail('left antenna is not on +X');
+const len = rest.max.z - rest.min.z;
+if (rest.min.y < -0.000005) fail('bind pose below ground: ' + mm(rest.min.y));
+if (buf.length > 2 * 1024 * 1024) fail('file larger than 2 MB');
+
+// ---- animations: ground, loop seam, finite values
+const mixer = new THREE.AnimationMixer(scene);
+out.anim = {};
+for (const clip of gltf.animations) {
+  mixer.stopAllAction();
+  const act = mixer.clipAction(clip); act.reset().play();
+  let minY = 1e9, finite = true, low = null;
+  const N = Math.max(8, Math.round(clip.duration * 30));
+  const sample = (t) => { mixer.setTime(t); return skinnedBox(); };
+  for (let k = 0; k <= N; k++) {
+    const b = sample(clip.duration * k / N);
+    if (b.min.y < minY) { minY = b.min.y; low = { t: +(clip.duration * k / N).toFixed(3), vertex: lowest.i, pos_mm: lowest.p }; }
+    if (![b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].every(Number.isFinite)) finite = false;
+  }
+  // seam: compare bone quaternions at t=0 and t=duration
+  mixer.setTime(0); scene.updateMatrixWorld(true);
+  const q0 = skinned.skeleton.bones.map(b => b.quaternion.clone()), p0 = skinned.skeleton.bones.map(b => b.position.clone());
+  mixer.setTime(clip.duration - 1e-6); scene.updateMatrixWorld(true);
+  let seam = 0, seamP = 0;
+  skinned.skeleton.bones.forEach((b, i) => { seam = Math.max(seam, 2 * Math.acos(Math.min(1, Math.abs(b.quaternion.dot(q0[i])))) * 180 / Math.PI); seamP = Math.max(seamP, b.position.distanceTo(p0[i])); });
+  out.anim[clip.name] = { duration: clip.duration, min_y_mm: mm(minY), lowest: low, loop_seam_deg: +seam.toFixed(3), loop_seam_mm: mm(seamP), finite };
+  if (minY < -0.000005) fail(`${clip.name}: below ground ${mm(minY)} mm`);
+  if (seam > 0.5 || seamP > 0.00001) fail(`${clip.name}: loop seam ${seam.toFixed(3)} deg / ${mm(seamP)} mm`);
+  if (!finite) fail(`${clip.name}: non-finite values`);
+}
+for (const n of ['idle', 'walk', 'groom']) if (!gltf.animations.find(c => c.name === n)) fail('missing clip ' + n);
+out.length_mm = mm(len);
+console.log(JSON.stringify(out, null, 1));
+console.log(out.errors.length ? `FAILED (${out.errors.length} errors)` : 'OK');
+process.exit(out.errors.length ? 1 : 0);

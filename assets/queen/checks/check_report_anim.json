@@ -1,0 +1,247 @@
+{
+ "errors": [],
+ "warnings": [],
+ "info": {
+  "verts": 11780,
+  "faces": 12532,
+  "triangles": 22672,
+  "islands": 224,
+  "flipped_islands": 0,
+  "bones": 48,
+  "rest_contact_pairs": 234,
+  "head_width_mm(with eyes)": 1.986,
+  "head_capsule_width_mm": 1.854,
+  "head_length_mm": 1.609,
+  "mesosoma_length_mm": 3.16,
+  "mesosoma_width_mm": 1.727,
+  "mesosoma_height_mm": 1.779,
+  "gaster_length_mm": 3.734,
+  "gaster_width_mm": 3.0,
+  "gaster_height_mm": 2.28,
+  "total_length_mandible_to_gaster_mm": 8.934,
+  "overall_bbox_mm": [
+   -4.21,
+   -6.68,
+   0.0,
+   4.21,
+   4.66,
+   2.74
+  ],
+  "min_z_mm": 0.0003,
+  "min_z_gaster": 0.37,
+  "min_z_mesosoma": 0.756,
+  "min_z_head_capsule": 0.843,
+  "min_z_flagellomere": 0.394,
+  "centre_of_mass_mm": [
+   -0.0,
+   1.294,
+   1.442
+  ]
+ },
+ "animations": {
+  "groom_joints": [
+   [
+    "tibia_L1",
+    "basitarsus_L1",
+    0.0397,
+    80
+   ],
+   [
+    "basitarsus_L1",
+    "tarsomere2_L1",
+    0.0124,
+    52
+   ],
+   [
+    "neck",
+    "head_capsule",
+    0.0055,
+    20
+   ],
+   [
+    "femur_R3",
+    "tibia_R3",
+    0.004,
+    20
+   ],
+   [
+    "femur_R2",
+    "tibia_R2",
+    0.004,
+    20
+   ],
+   [
+    "coxa_L1",
+    "trochanter_L1",
+    0.003,
+    44
+   ]
+  ],
+  "groom": {
+   "frames": [
+    0,
+    90
+   ],
+   "min_z_mm": -0.0012,
+   "lowest": "claw_R3_1@18",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {
+    "flagellomere9_L x strigil_spur_L1": 0.0,
+    "flagellomere11_L x strigil_spur_L1": 0.0089,
+    "flagellomere10_L x strigil_tooth": 0.0103,
+    "flagellomere10_L x basitarsus_L1": 0.0042,
+    "flagellomere11_L x basitarsus_L1": 0.0107,
+    "flagellomere11_L x strigil_tooth": 0.0115,
+    "flagellomere10_L x strigil_spur_L1": 0.0059
+   },
+   "penetrations": {}
+  },
+  "idle_joints": [
+   [
+    "torulus_L",
+    "radicle_L",
+    0.0028,
+    4
+   ],
+   [
+    "neck",
+    "head_capsule",
+    0.0024,
+    100
+   ],
+   [
+    "scape_L",
+    "flagellomere1_L",
+    0.0023,
+    68
+   ],
+   [
+    "femur_R3",
+    "tibia_R3",
+    0.002,
+    36
+   ],
+   [
+    "torulus_R",
+    "radicle_R",
+    0.0018,
+    132
+   ],
+   [
+    "head_capsule",
+    "radicle_R",
+    0.0016,
+    136
+   ]
+  ],
+  "idle": {
+   "frames": [
+    0,
+    150
+   ],
+   "min_z_mm": -0.0007,
+   "lowest": "claw_R1_1@104",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "lay_joints": [
+   [
+    "petiole_stalk",
+    "gaster",
+    0.0076,
+    36
+   ],
+   [
+    "torulus_L",
+    "radicle_L",
+    0.0022,
+    8
+   ],
+   [
+    "torulus_R",
+    "radicle_R",
+    0.0019,
+    104
+   ],
+   [
+    "scape_L",
+    "flagellomere1_L",
+    0.0011,
+    52
+   ],
+   [
+    "head_capsule",
+    "radicle_R",
+    0.0008,
+    112
+   ],
+   [
+    "head_capsule",
+    "radicle_L",
+    0.0008,
+    8
+   ]
+  ],
+  "lay": {
+   "frames": [
+    0,
+    120
+   ],
+   "min_z_mm": -0.0024,
+   "lowest": "claw_L3_1@36",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  },
+  "walk_joints": [
+   [
+    "femur_R3",
+    "tibia_R3",
+    0.0243,
+    8
+   ],
+   [
+    "femur_L3",
+    "tibia_L3",
+    0.0213,
+    0
+   ],
+   [
+    "tibia_L1",
+    "basitarsus_L1",
+    0.02,
+    8
+   ],
+   [
+    "coxa_L3",
+    "trochanter_L3",
+    0.0186,
+    0
+   ],
+   [
+    "tibia_R2",
+    "basitarsus_R2",
+    0.0177,
+    0
+   ],
+   [
+    "coxa_R3",
+    "trochanter_R3",
+    0.017,
+    8
+   ]
+  ],
+  "walk": {
+   "frames": [
+    0,
+    15
+   ],
+   "min_z_mm": -0.0024,
+   "lowest": "claw_R2_1@0",
+   "loop_seam_mm": 0.0,
+   "contact_depth_mm": {},
+   "penetrations": {}
+  }
+ }
+}

@@ -123,7 +123,7 @@ def procedural_material():
     nt.links.new(vcol.outputs[0], colv.inputs[7])
     col = colv.outputs[2]
     col = _mix(nt, col, (0.095, 0.085, 0.072, 1), _math(nt, 'MULTIPLY', hairfac, 0.5, (100, 650)), (250, 400))
-    col = _mix(nt, col, (0.22, 0.19, 0.15, 1), memb, (400, 400))
+    col = _mix(nt, col, (0.19, 0.165, 0.13, 1), memb, (400, 400))
     col = _mix(nt, col, (0.008, 0.008, 0.009, 1), eye, (550, 400))
     col = _mix(nt, col, (0.16, 0.11, 0.07, 1), oce, (700, 400))
     col = _mix(nt, col, (0.33, 0.24, 0.14, 1), hair, (850, 400))
@@ -286,12 +286,12 @@ def run(mesh, root):
     img_orm = _new_image('queen_orm', True)
     img_orm.pixels.foreach_set(orm)
     paths = {}
-    for img, fn in ((img_c, 'queen_basecolor.jpg'), (img_n, 'queen_normal.png'), (img_orm, 'queen_orm.jpg')):
+    for img, fn in ((img_c, 'queen_basecolor.jpg'), (img_n, 'queen_normal.jpg'), (img_orm, 'queen_orm.jpg')):
         p = os.path.join(tex, fn)
         img.filepath_raw = p
         img.file_format = 'JPEG' if fn.endswith('.jpg') else 'PNG'
         if fn.endswith('.jpg'):
-            img.save(filepath=p, quality=92)
+            img.save(filepath=p, quality={'queen_basecolor.jpg': 90, 'queen_normal.jpg': 90, 'queen_orm.jpg': 80}[fn])
         else:
             img.save(filepath=p)
         paths[fn] = p
@@ -338,7 +338,7 @@ def gltf_material(mesh, paths):
     nt.links.new(o.outputs['Color'], sep.inputs[0])
     nt.links.new(sep.outputs[1], bsdf.inputs['Roughness'])
     nt.links.new(sep.outputs[2], bsdf.inputs['Metallic'])
-    nrm = img_node('queen_normal.png', True, (-300, -300))
+    nrm = img_node('queen_normal.jpg', True, (-300, -300))
     nm = _node(nt, 'ShaderNodeNormalMap', (200, -300))
     nt.links.new(nrm.outputs['Color'], nm.inputs['Color'])
     nt.links.new(nm.outputs[0], bsdf.inputs['Normal'])

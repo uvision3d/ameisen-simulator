@@ -212,7 +212,7 @@ for nm, lo, hi, val in (('head width', 1.75, 2.05, emax[0] - emin[0]), ('mesosom
     if not lo <= val <= hi:
         err('%s %.2f mm outside %.2f..%.2f' % (nm, val, lo, hi))
 # ground: claws touch (z ~ 0), nothing below ground, body clear of ground
-if allmin[2] < -0.005:
+if allmin[2] < -0.005:   # claws touch the ground (tolerance 5 um)
     err('geometry below ground: min z %.3f mm' % allmin[2])
 for prefix, minclear in (('gaster', 0.15), ('mesosoma', 0.4), ('head_capsule', 0.4), ('flagellomere', 0.05)):
     lo, hi = bbox_of((prefix,))
@@ -260,7 +260,7 @@ def related(a, b):
     ba, bb = bone_of(a), bone_of(b)
     if 'blend' in (ba, bb):
         other = bb if ba == 'blend' else ba
-        return other in ('petiole', 'gaster1', 'gaster2', 'gaster3', 'blend', 'coxa_L3', 'coxa_R3')
+        return other in ('petiole', 'gaster1', 'gaster2', 'gaster3', 'blend')
     return ba == bb or parent.get(ba) == bb or parent.get(bb) == ba
 
 
@@ -274,6 +274,43 @@ def eval_coords():
     return (np.array(obj.matrix_world)[:3, :3] @ c.reshape(-1, 3).T).T + np.array(obj.matrix_world)[:3, 3]
 
 
+DIRS = [Vector((0.5773, 0.5774, 0.5773)), Vector((-0.31, 0.83, -0.46)).normalized(), Vector((0.72, -0.41, -0.56)).normalized()]
+
+
+def _parity(o, d, tree):
+    hits = 0
+    for _ in range(64):
+        loc, nor, idx, dist = tree.ray_cast(o, d)
+        if loc is None:
+            break
+        hits += 1
+        o = loc + d * 1e-9
+    return hits % 2 == 1
+
+
+def is_inside(p, tree):
+    """ray parity test (closed island), majority of 3 directions"""
+    o = Vector(p)
+    return sum(_parity(o, d, tree) for d in DIRS) >= 2
+
+
+def depth(c, i, tree_other):
+    """max depth (m) of island i's vertices inside the other island"""
+    best = 0.0
+    for p in c[meta[i]['start']:meta[i]['start'] + meta[i]['count']]:
+        loc, nor, idx, dist = tree_other.find_nearest(Vector(p))
+        if loc is not None and (Vector(p) - loc).dot(nor) > 0:
+            continue                      # clearly outside (in front of the nearest face)
+        if loc is not None and dist > best and is_inside(p, tree_other):
+            best = dist
+    return best
+
+
+CONTACT_OK = 0.0
+rest_depth = {}
+if OPT.get('joints'):
+    for (a, b) in rest_pairs:
+        rest_depth[(a, b)] = max(depth(co, a, trees[b]), depth(co, b, trees[a]))          # contact tolerance (mm) for pairs declared as intended contact
 if OPT.get('anim'):
     step = int(OPT.get('step', 2))
     sc = bpy.context.scene
@@ -289,29 +326,62 @@ if OPT.get('anim'):
         f0, f1 = [int(x) for x in act.frame_range]
         new_pen = {}
         minz = 1e9
+        low_part = ''
         for f in list(range(f0, f1 + 1, step)) + [f1]:
             sc.frame_set(f)
             c = eval_coords()
-            minz = min(minz, c[:, 2].min() * mm)
+            zi = int(np.argmin(c[:, 2]))
+            if c[zi, 2] * mm < minz:
+                minz = c[zi, 2] * mm
+                low_part = meta[int(isl[zi])]['name'] + '@%d' % f
             tr, bx = build_trees(c)
             pairs = overlaps(tr, bx)
             for a, b in pairs - rest_pairs:
                 if related(a, b):
                     continue
                 key = '%s x %s' % (meta[a]['name'], meta[b]['name'])
-                new_pen.setdefault(key, []).append(f)
+                dep = max(depth(c, a, tr[b]), depth(c, b, tr[a]))
+                new_pen.setdefault(key, []).append((f, round(dep * mm, 4)))
+        # joints: islands that already touch at rest must not sink deeper into each other
+        if OPT.get('joints'):
+            jw = {}
+            for f in list(range(f0, f1 + 1, int(OPT.get('jstep', 5)))):
+                sc.frame_set(f)
+                c = eval_coords()
+                tr, bx = build_trees(c)
+                for (a, b) in rest_pairs:
+                    if meta[a]['kind'] == 'seta' or meta[b]['kind'] == 'seta':
+                        continue
+                    d = max(depth(c, a, tr[b]), depth(c, b, tr[a]))
+                    extra = d - rest_depth[(a, b)]
+                    if extra > jw.get((a, b), (0, 0))[0]:
+                        jw[(a, b)] = (extra, f)
+            worst = sorted(jw.items(), key=lambda kv: -kv[1][0])[:6]
+            print('   joint sink worst:', [(meta[a]['name'], meta[b]['name'], round(e * mm, 4), f) for (a, b), (e, f) in worst])
+            res[act.name + '_joints'] = [(meta[a]['name'], meta[b]['name'], round(e * mm, 4), f) for (a, b), (e, f) in worst]
+            for (a, b), (e, f) in worst:
+                if e * mm > 0.06:
+                    err('%s: joint %s/%s sinks %.3f mm deeper than at rest (frame %d)' % (act.name, meta[a]['name'], meta[b]['name'], e * mm, f))
         # loop seam: first and last frame poses equal
         sc.frame_set(f0); c0 = eval_coords()
         sc.frame_set(f1); c1 = eval_coords()
         seam = float(np.abs(c0 - c1).max() * mm)
-        res[act.name] = dict(frames=[f0, f1], min_z_mm=round(minz, 4), loop_seam_mm=round(seam, 5),
-                             penetrations={k: v[:6] for k, v in new_pen.items()})
-        print('ANIM', act.name, f0, f1, 'minz %.3f' % minz, 'seam %.5f mm' % seam, 'penetrations', len(new_pen))
-        for k, v in list(new_pen.items())[:40]:
-            print('   PEN', k, v[:8])
-        if new_pen:
-            err('%s: %d intersecting island pairs' % (act.name, len(new_pen)))
-        if minz < -0.01:
+        res[act.name] = dict(frames=[f0, f1], min_z_mm=round(minz, 4), lowest=low_part, loop_seam_mm=round(seam, 5))
+        print('ANIM', act.name, f0, f1, 'minz %.3f (%s)' % (minz, low_part), 'seam %.5f mm' % seam, 'penetrations', len(new_pen))
+        for k, v in list(new_pen.items())[:60]:
+            print('   PEN', k, 'frames', [f for f, _ in v][:6], 'max depth %.4f mm' % max(d for _, d in v))
+        maxdep = max([d for v in new_pen.values() for (_, d) in v] or [0])
+        res_pen = {k: max(d for _, d in v) for k, v in new_pen.items()}
+        contact = {k: d for k, d in res_pen.items() if act.name == 'groom' and 'flagellomere' in k and k.endswith(('_L1', 'strigil_tooth', 'basitarsal_comb')) }
+        hard = {k: d for k, d in res_pen.items() if k not in contact}
+        print('   max depth %.4f mm, intended strigil contacts %d (max %.4f mm)' % (maxdep, len(contact), max(contact.values() or [0])))
+        if hard:
+            err('%s: %d intersecting island pairs (max depth %.4f mm)' % (act.name, len(hard), max(hard.values())))
+        if contact and max(contact.values()) > 0.02:
+            err('%s: antenna/strigil contact deeper than 0.02 mm (%.4f)' % (act.name, max(contact.values())))
+        res[act.name]['contact_depth_mm'] = contact
+        res[act.name]['penetrations'] = hard
+        if minz < -0.005:
             err('%s: geometry below ground (%.3f mm)' % (act.name, minz))
         if seam > 0.002:
             err('%s: loop not seamless (%.4f mm)' % (act.name, seam))

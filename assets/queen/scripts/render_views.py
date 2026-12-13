@@ -148,10 +148,26 @@ def render_view(cam, view, fname):
         cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.66)
         look_at(cam, (12 * mm, -6 * mm, 2.0 * mm), (1.5 * mm, -1.0 * mm, 0.6 * mm))
+    elif view == 'groomcam':
+        cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
+        sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
+        look_at(cam, (9.0 * mm, -9.0 * mm, 5.0 * mm), (1.2 * mm, -3.4 * mm, 1.0 * mm))
+    elif view == 'groomtop':
+        cd.type = 'ORTHO'; cd.ortho_scale = 6.0 * mm
+        sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
+        look_at(cam, (1.0 * mm, -3.5 * mm, 0.05), (1.0 * mm, -3.5 * mm, 0), up=Vector((0, -1, 0)))
+    elif view == 'groomside':
+        cd.type = 'ORTHO'; cd.ortho_scale = 6.0 * mm
+        sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
+        look_at(cam, (0.05, -3.5 * mm, 1.2 * mm), (0, -3.5 * mm, 1.2 * mm))
     elif view == 'strigil':
         cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
         sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
-        look_at(cam, (3.5 * mm, -5.0 * mm, 1.5 * mm), (1.9 * mm, -3.35 * mm, 0.35 * mm))
+        look_at(cam, (0.6 * mm, -4.6 * mm, 0.9 * mm), (1.86 * mm, -3.3 * mm, 0.32 * mm))
+    elif view == 'tip':
+        cd.type = 'PERSP'; cd.lens = 50; cd.sensor_width = 36
+        sc.render.resolution_x, sc.render.resolution_y = RES, int(RES * 0.75)
+        look_at(cam, (1.8 * mm, 8.5 * mm, 2.4 * mm), (0, 4.4 * mm, 1.3 * mm))
     sc.render.filepath = fname
     bpy.ops.render.render(write_still=True)
     print('RENDERED', fname)
