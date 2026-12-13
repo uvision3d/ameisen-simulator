@@ -21,19 +21,31 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 
 - Ameisenkolonie (Punktmodell, Lasius niger bei ~24 °C; `ants`, `brood`, `food`, `COL`, Parameter `ANT`/`BIO`):
   - Start auf der Oberfläche an der Startstelle `entrance` (ein Drittel von links, nahe der Frontscheibe): Königin, 8 Arbeiterinnen, Brutpaket, Honigtropfen, totes Insekt.
-  - Gründung: Die Arbeiterinnen graben gemeinsam einen Schacht an `COL.site`, die Königin wartet bei der Brut.
-    - Gegraben wird vor allem dort, wo die Ameise eingeengt ist (Tunnelspitze), deshalb bleiben Gänge schmal.
-    - Aushub wird 6–18 mm vom Loch als festes Kügelchen abgelegt (Kraterwall).
-    - Alle 10 min prüft `foundNest`/`queenField` (Breitensuche), ob eine erreichbare Stelle ≥ 15 mm tief mit etwas Raum existiert. Dann wird die Brut eingetragen, und die Königin folgt.
+  - Gründung in zwei Stufen (`COL.stage` 0/1/2): Die Arbeiterinnen graben gemeinsam einen Schacht an `COL.site`, die Königin wartet bei der Brut.
+    - Stufe 1 (`foundNest`, alle 10 min, `queenField(8, 40)`): Sobald eine erreichbare Stelle ≥ 8 mm tief mit ≥ 40 mm³ bedecktem Hohlraum existiert, wird die Brut dort versteckt (Unterschlupf).
+    - Die erste Kammer entsteht erst, wenn eine Gräberin tiefer als 15 mm ist (Mitte ~14 mm, Boden ~17 mm).
+    - Stufe 2 (`moveNest`): Ist eine Kammer mit Boden ≥ 15 mm zu > 60 % ausgegraben, zieht die Kolonie um (`setNestGoal`, neue Route `routeFrom`). Die Ammen tragen die Brut um. Die Königin folgt, wenn ≥ 30 % der Brut dort liegen oder nach 2 h. Findet sie nach 8 h keinen Weg, wird die Brut zu ihr gebracht.
+    - Aushub wird 6–18 mm vom Loch als festes Kügelchen abgelegt (Kraterwall), lieber dort, wo kurz zuvor andere abgelegt haben (Zementpheromon `pherS`, τ 1000 s, Khuong 2016). Nie näher als 8 mm an Schachtmündung oder eigenem Eingang, nie näher als 6 mm an der Brut.
+    - Im Nest wird Aushub nur nach > 300 s Tragen abgelegt (früher, wo frischer Aushub liegt), nur in engen Stellen (Sackgassen) oder nach 900 s, nie in Kammern oder < 6 mm von der Brut.
   - Unter der Erde = Sand darüber oder tiefer als 4 mm unter der Oberfläche (`outside`).
   - Nestform (Tschinkel 2004/2015, Gravish 2013, Khuong 2016):
-    - Gänge: `tunnelShape` misst den Querschnitt quer zur Laufrichtung (4 Linien, je bis 6 mm) und den Platz voraus. Erst wird quer zur engsten Linie auf `TUN_W` = 4,2 mm verbreitert, aber nur wenn der Querschnitt rundum eng ist (keine Raumecken). Dann wird an der Spitze weitergegraben. Selten entsteht eine Knospe für einen Seitengang.
+    - Gänge, Grabmodell „Körperreichweite“ (Gravish 2013, Buhl 2004):
+      - `freeCentre` sucht die Mitte des freien Raums um die Ameise. `freeShape` bestimmt den Anteil freier Zellen im 4,2-mm-Umkreis und die Gangachse (Hauptachse der freien Zellen im 6-mm-Umkreis).
+      - Gegraben werden nur Körner ≤ `TUN_W`/2 = 2,1 mm von der Achse, ≤ 3,6 mm entlang der Achse und ≤ `ANT.reach` (2,5 mm) von der Ameise, nächste zuerst. So hat der Gang von selbst Körperbreite und wächst nur an der Spitze.
+      - Nur wenn die Ameise eingeengt ist: `hemmed(f)` = 1 an der Spitze oder in zu engen Gängen, 0 im fertigen Gang (`TUN_FRAC`) und in jedem weiteren Raum, also keine Gruben. Eine Stelle ohne Grabarbeit wird 60 s nicht erneut abgetastet.
+      - Knospen für neue Äste: p = 0,005 + 0,1·max(0, Nestgenossinnen im 5-mm-Umkreis − 2) + 0,15·tanh(D·0,05), in die Wand voraus, bevorzugt wo D hoch ist (Grabmarke, Modellannahme). Die Einbuchtung wächst, bis die Gangregel übernimmt (Toffin 2009, Aguilar 2018).
+      - Grabspezialistinnen: 30 % der Arbeiterinnen haben die halbe Grabschwelle (`a.dk`), der Rest die doppelte (Aguilar 2018: 30 % leisten 70 % der Arbeit).
+      - Unfertige Kammern ziehen Gräberinnen an.
     - Kammern: `COL.chambers`, flach (Breite je nach Tiefe 9–14 mm, Höhe 5,8 mm, über die ganze Boxtiefe). Die erste ist die Brutkammer. Weitere entstehen als Nische neben dem Gang, wenn Platz fehlt, alle bisherigen ausgegraben sind und der Abstand ≥ 12 mm + 0,25·Tiefe ist.
     - Nestgröße: Ziel `nestTarget` = 1500 mm³ + 130·(Arbeiterinnen + Brut gewichtet)^0,8 (Toffin 2009/2010). `nestVolumeStep` zählt pro Aufruf eine z-Scheibe, nur Hohlraum mit Sand darüber. Der Grabreiz fällt bei erreichtem Ziel auf 0,03.
     - `digMoist()`: Bei trockenem oder nassem Sand wird kaum gegraben.
-    - Grabtempo ≈ 2–3 mm³ pro Ameise und Stunde (Toffin 2010, Monaenkova 2015). Ein Gang trägt ein Voxel hinaus. Bei gröberen Voxeln ruht die Gräberin nach jeder Last `DIG_REST` (= Voxelvolumen / 0,45-mm-Voxel − 1) mal 25–60 s.
+    - Grabtempo ≈ 2–3 mm³ pro Ameise und Stunde bei jeder Auflösung (Toffin 2010, Monaenkova 2015). Ein Gang trägt ein Voxel hinaus. Danach ruht die Gräberin `DIG_REST` (= Voxelvolumen / 0,45-mm-Voxel) mal 30–60 s.
     - Aushub nie näher als 8 mm an der Schachtmündung (sonst rollt er zurück).
-    - Test-Hooks: `window.__digHook(a, cell, kind, shape)`, `window.__placeHook(a, p)`, `window.__dropHook(a)`, `window.__evalHook(a, kind, shape, confine)`; `terrarium.crumN` zählt Einstürze.
+    - Test-Hooks: `window.__digHook(a, cell, kind, f)`, `window.__placeHook(a, p)`, `window.__dropHook(a)`, `window.__evalHook(a, kind, f, confine)` (kind: surface/tunnel/bud/chamber/newChamber); `terrarium.crumN` zählt eingestürzte Voxel.
+  - Kolonie-Monitor (`MON`, Entwicklermenü):
+    - Alle 30 min Koloniezeit ein Messpunkt (`monSample`, höchstens 960, danach halbe Dichte): Arbeiterinnen, Brut, Nest gegen Ziel, Grabrate, Futtereintrag, Protein im Nest, Reserven, Eiablage, Todesfälle nach Ursache.
+    - Alle 2 min Diagnose (`monDiagnose`): Probleme mit Gründen, z. B. Nestbau stockt (keine Gräberinnen / Sand zu trocken oder nass / Eingang verschüttet per Breitensuche / keine Grabstelle), Kolonie schrumpft, keine Eier (Königin unterernährt), Larven hungern (kein Protein), Arbeiterinnen hungern, Sammlerinnen erfolglos, Einstürze, Zeitraffer zu langsam.
+    - Anzeige: Kacheln mit Wert und Verlaufslinie (Zeigen zeigt den Wert zu dieser Zeit). Das wichtigste Problem steht als Warnzeile (`#warn`) unter dem Hinweis.
   - Werkzeug „Futter“: Honigwasser (2 mg Zucker), Fruchtfliege 1,2 mg, Grillenstück 3 mg. Wird immer auf die Oberfläche gelegt und mit gleichartigem Futter in der Nähe zusammengelegt. Zucker versickert/trocknet (τ 9 h), Beute verdirbt nach 36 h.
   - Zeitbudget: Das Ziel pro Frame (`advCap`) passt sich an das an, was zuletzt geschafft wurde, damit keine Ameise verhungert und die Kolonieuhr nicht stehen bleibt. Die Dauer von `colonyTick` wird vom Budget des nächsten Frames abgezogen.
   - Eingemauerte Ameise schiebt sich durch den Sand nach oben (Korn und Ameise tauschen den Platz, Masse bleibt).
