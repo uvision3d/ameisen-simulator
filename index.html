@@ -714,6 +714,7 @@ function bpush(b, i) { if (b.n === b.a.length) { const t = new Int32Array(b.a.le
 let seedI = new Int32Array(1 << 14), seedS = new Int32Array(1 << 14), seedV = new Uint16Array(1 << 14);
 const seedCnt = new Int32Array(4100), FD = [1, -1, VX, -VX, SXY, -SXY];
 let stepN = 0;
+let onCrumble = null; // the colony forgets routes through collapsed sand
 const recheck = []; // boxes that just crumbled are looked at again once the debris has fallen (cascading collapse)
 // Shortest-path relaxation (Dial's buckets; edges cost 0..3) inside a box; values just outside are used as they are.
 // A margin of SPAN/2 voxels is enough: any path leaving the box sideways or upwards already costs more than SPAN.
@@ -797,7 +798,7 @@ function supSolve(full, bb) {
     }
   }
   crumN += n;
-  if (n) { const b = [cx0, cy0, cz0, cx1, cy1, cz1]; recheck.push({b, t: stepN + 30}, {b, t: stepN + 90}); }
+  if (n) { const b = [cx0, cy0, cz0, cx1, cy1, cz1]; recheck.push({b, t: stepN + 30}, {b, t: stepN + 90}); if (onCrumble) onCrumble(b); }
   return n;
 }
 
@@ -1329,6 +1330,22 @@ function placeGrain(a) {
   touch(p.x, p.y, p.z); pAdd(pherS, pherSt, pIdx(p.x, p.y, p.z), 1000, 1);
   a.carry = 0; return true;
 }
+// after a collapse the learned ways through that spot are wrong: forget them there (2 mm margin) so they are learned anew
+// alarm pheromone is volatile: a puff spreads a few mm around the source (active space, Bossert & Wilson 1963; radius scaled down for Lasius)
+function alarmPuff(p, q) {
+  const r = 5, R = Math.ceil(r / (PSZ * voxMM)), cx = (p.x / PSZ) | 0, cy = (p.y / PSZ) | 0, cz = (p.z / PSZ) | 0, c = PSZ * voxMM;
+  for (let z = Math.max(0, cz - R); z <= Math.min(PZ - 1, cz + R); z++) for (let y = Math.max(0, cy - R); y <= Math.min(PY - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(PX - 1, cx + R); x++) {
+    const d2 = ((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2) * c * c; if (d2 > r * r) continue;
+    pAdd(pherA, pherAt, x + y * PX + z * PX * PY, 60, q * Math.exp(-d2 / (r * r / 3)));
+  }
+}
+function routeForget(b) {
+  const m = Math.ceil(2 / voxMM), q = v => Math.max(0, (v / PSZ) | 0);
+  const x0 = q(b[0] - m), y0 = q(b[1] - m), z0 = q(b[2] - m), x1 = Math.min(PX - 1, q(b[3] + m)), y1 = Math.min(PY - 1, q(b[4] + m)), z1 = Math.min(PZ - 1, q(b[5] + m));
+  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; }
+  COL.routeForgot = (COL.routeForgot || 0) + 1;
+}
+onCrumble = routeForget;
 function takeGrain(a, i) {
   const x = i % VX, y = ((i / VX) | 0) % VY, z = (i / SXY) | 0;
   a.carry = vox[i] >= 128 ? vox[i] : vox[i] + 127; if (vox[i] >= 128) lc[chunkOf(x, y, z)]--;
@@ -1336,7 +1353,7 @@ function takeGrain(a, i) {
 }
 // one step over the surface; o holds the goal: route fields (descend), up/down bias, a point to go to or away from
 function antMove(a, o) {
-  const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD);
+  const under = !outside(a.x, a.y, a.z), ci = pIdx(a.x, a.y, a.z), dC = pGet(pherD, pherDt, ci, ANT.tauD), aC = o.alarmTo ? pGet(pherA, pherAt, ci, 60) : 0;
   if (++a.pc % 60 === 0) { // progress check
     if (a.pp && (o.to || o.field) && Math.hypot(a.x - a.pp.x, a.y - a.pp.y, a.z - a.pp.z) * voxMM < 1.5 && simNow > a.lostUntil) a.lostUntil = simNow + rnd(15, 45);
     a.pp = {x: a.x, y: a.y, z: a.z};
@@ -1357,6 +1374,7 @@ function antMove(a, o) {
     if (o.away) { const ex = x - o.away.x, ez = z - o.away.z, el = Math.hypot(ex, ez) || 1; s += 0.9 * (dx * ex + dz * ez) / el; }
     if (o.dig) s += 1.2 * Math.tanh((pGet(pherD, pherDt, pi, ANT.tauD) - dC) * 0.5);
     if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, 60) * 0.5); // run from the source of alarm
+    if (o.alarmTo) s += 1.4 * Math.tanh((pGet(pherA, pherAt, pi, 60) - aC) * 1.5); // go toward it
     if (s > bs) { bs = s; best = n; }
   }
   if (!best) { a.h.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); return 0.2; }
@@ -1544,10 +1562,28 @@ function actWorker(a) {
       else if (L && L.kind === 'prey') { const p = freeSpotNear(a, true) || a; Object.assign(L.ref, {x: p.x, y: p.y, z: p.z}); L.ref.carried = null; L.ref.inside = !outside(p.x, p.y, p.z); L.ref.inAge = 0; } // a whole fly lies in the store as it is
       else if (L && L.kind === 'refuse') { const p = freeSpotNear(a, true) || a; Object.assign(L.ref, {x: p.x, y: p.y, z: p.z}); L.ref.carried = null; L.ref.inside = false; L.ref.refuse = true; L.ref.age = 0; }
       a.state = 'go'; if (a.task === 'undertake') a.task = 'idle'; return 0.3; }
-    case 'alarm': if (simNow < a.calmAt && pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60) > 0.3) return antMove(a, {alarm: true, noise: 2.5}); a.state = 'go'; a.calmAt = simNow; return 0.1;
+    case 'alarm': { // alarm (Lasius: low concentration attracts, high excites; Wilson & Regnier 1971): nurses take the brood to safety, others come and dig the buried one out
+      const A = pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60);
+      if (simNow >= a.calmAt || A < 0.15) { a.state = 'go'; a.calmAt = simNow; return 0.1; }
+      if (a.task === 'nurse' && COL.brood) { // evacuation: brood away from the trouble
+        if (a.load && a.load.kind === 'brood') return antMove(a, {alarm: true, noise: 1.5});
+        if (!a.load && !a.carry) { const b = brood.find(b => !b.carried && cheb(a, b) <= 2 && pGet(pherA, pherAt, pIdx(b.x, b.y, b.z), 60) > 0.3); if (b) { b.carried = a; a.load = {kind: 'brood', ref: b}; return 0.5; } }
+        return antMove(a, {alarm: true, noise: 2});
+      }
+      if (!a.carry && !a.load) { // rescue: a buried nestmate within reach -> bite away the sand next to her
+        const v = ants.find(v => v !== a && !v.dead && simNow - (v.buriedAt || -1e9) < 120 && mmDist(a, v) < 3);
+        if (v) {
+          let best = -1, bd = 1e9;
+          for (const n of N26) { const x = v.x + n[0], y = v.y + n[1], z = v.z + n[2]; if (!vin(x, y, z) || cheb(a, {x, y, z}) > 1) continue; const j = x + y * VX + z * SXY; if (vox[j] && !obj[j] && n[3] < bd) { bd = n[3]; best = j; } }
+          if (best >= 0) { takeGrain(a, best); a.task = 'dig'; a.since = simNow; a.exit = null; COL.rescues = (COL.rescues || 0) + 1; return digTime(); }
+          return antMove(a, {to: v, toW: 2.5, noise: 1});
+        }
+      }
+      return antMove(a, A > 3 ? {alarm: true, noise: 2.5} : {alarmTo: true, noise: 1.8}); // high: agitated, low: approach
+    }
     case 'rest': case 'groom': case 'groomQ': case 'antenna': case 'troph': a.state = 'go'; break;
   }
-  if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60) > 1 && a.task !== 'undertake' && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + 30; return 0.1; }
+  if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), 60) > 0.3 && a.task !== 'undertake' && !a.queen && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + rnd(60, 180); return 0.1; }
   const m = meet(a); if (m) return m;
   if (!a.load && !a.carry && under && (a.task === 'idle' || a.task === 'nurse' && Math.random() < 0.1)) for (const f of food) if (f.mouldy && !f.carried && !f.refuse && mmDist(a, f) <= 2.5) { // mouldy food goes to the refuse pile (older in-nest workers; nurses avoid waste, Hart & Ratnieks 2001)
     a.load = {kind: 'refuse', ref: f, mg: f.mg}; f.carried = a; dropClaim(a); a.task = 'undertake'; a.exit = null; a.state = 'go'; return 2;
@@ -1757,14 +1793,14 @@ function antAct(a) {
   if (!vin(a.x, a.y, a.z)) { a.x = Math.max(0, Math.min(VX - 1, a.x)); a.y = Math.max(0, Math.min(VY - 1, a.y)); a.z = Math.max(0, Math.min(VZ - 1, a.z)); return 0.05; }
   const i = a.x + a.y * VX + a.z * SXY;
   if (vox[i] || obj[i]) { // buried: alarm, take the grain if possible, otherwise squeeze into free space
-    if (simNow - (a.buriedAt || -1e9) > 60) { pAdd(pherA, pherAt, pIdx(a.x, a.y, a.z), 60, 2); a.buriedAt = simNow; }
+    if (simNow - (a.buriedAt || -1e9) > 60) { alarmPuff(a, 2); a.buriedAt = simNow; }
     if (vox[i] && !a.carry && !a.load && !obj[i] && !a.queen) { takeGrain(a, i); a.task = 'dig'; a.since = simNow; a.exit = null; return 1; }
     for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2]) && passable(a.x, a.y, a.z, n[0], n[1], n[2])) { a.x += n[0]; a.y += n[1]; a.z += n[2]; return 0.1; }
     return 0.5;
   }
   let exits = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2]) && passable(a.x, a.y, a.z, n[0], n[1], n[2])) { exits = 1; break; }
   if (!exits) { // walled in by sand that slid in: she pushes through the grains toward the surface (grain and ant swap places)
-    if (simNow - (a.buriedAt || -1e9) > 60) { pAdd(pherA, pherAt, pIdx(a.x, a.y, a.z), 60, 2); a.buriedAt = simNow; }
+    if (simNow - (a.buriedAt || -1e9) > 60) { alarmPuff(a, 2); a.buriedAt = simNow; }
     let best = null, bs = -1e9;
     for (const f of FACES) {
       const X = a.x + f[0], Y = a.y + f[1], Z = a.z + f[2]; if (!vin(X, Y, Z)) continue;

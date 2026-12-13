@@ -76,7 +76,8 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Futter: Honig trinken (Kropf), Beute zerlegen und als Vorrat an die Brut bringen, Rekrutierungsspur
     - Trophallaxis, Antennenkontakt
     - Tote nach 1 h zum festen Abfallplatz
-    - Alarm beim Verschütten
+    - Alarm beim Verschütten: Die Verschüttete gibt alle 60 s eine Duftwolke ab (`alarmPuff`, Radius 5 mm, τ 60 s). Wenig Alarm lockt an, viel regt auf (> 3, Flucht). Ammen tragen Brut aus der Wolke weg, andere beißen den Sand neben einer Verschütteten im 3-mm-Umkreis weg (`COL.rescues`, Modellannahme nach Rettungsverhalten bei Formicinen). Alarm hält 60–180 s an, die Königin reagiert nicht.
+    - Nach einem Einsturz werden die gelernten Wege (`pherH`, `pherB`, `pherF`) dort mit 2 mm Rand vergessen und neu gelernt (`routeForget` über `onCrumble`).
     - leichter Tag-/Nachtrhythmus
   - Physiologie (`colonyTick`): Reserve in Tagen, Verdauung aus dem Kropf, Tod durch Hunger/Alter. Ei 14 / Larve 21 / Puppe 16 Tage, Larven brauchen 0,5 mg Protein. Eiablage ca. 8/Tag bei gut genährter Königin.
   - UI:
