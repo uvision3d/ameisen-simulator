@@ -106,7 +106,7 @@ import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const $ = s => document.querySelector(s);
 const loadEl = $('#load');
-window.addEventListener('error', e => { loadEl.classList.remove('done'); loadEl.textContent = 'Fehler: ' + e.message; });
+window.addEventListener('error', e => { loadEl.classList.remove('done'); const st = (e.error && e.error.stack || '').split('\n').slice(1, 3).map(l => (l.match(/:(\d+):\d+\)?$/) || [])[1]).filter(Boolean); loadEl.textContent = 'Fehler: ' + e.message + (st.length ? ' (Zeile ' + st.join(' ← ') + ')' : e.lineno ? ' (Zeile ' + e.lineno + ')' : ''); });
 
 const isMobile = matchMedia('(pointer:coarse)').matches;
 const canvas = $('#c');
@@ -135,6 +135,11 @@ controls.touches = {ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN};
   controls.addEventListener('change', () => { before.copy(controls.target); controls.target.clamp(lo, hi); camera.position.add(before.sub(controls.target).negate()); });
 }
 canvas.addEventListener('contextmenu', e => e.preventDefault());
+// touch robustness (three.js OrbitControls): a lost pointerup/pointercancel leaves a stale finger in its list, and the next
+// pinch then reads the position of a finger that no longer exists ("reading 'x'"). A primary pointerdown means no other
+// finger is down, so stale entries are dropped first; a missing second position falls back to the current one.
+canvas.addEventListener('pointerdown', e => { if (e.isPrimary && controls._pointers.length) { controls._pointers.length = 0; for (const k in controls._pointerPositions) delete controls._pointerPositions[k]; } }, true);
+{ const g = controls._getSecondPointerPosition.bind(controls); controls._getSecondPointerPosition = e => g(e) || controls._pointerPositions[e.pointerId] || new THREE.Vector2(e.pageX, e.pageY); }
 Object.assign(controls, {enableDamping: true, dampingFactor: 0.08, enablePan: true, screenSpacePanning: true, minDistance: 1.4, maxDistance: 9, minPolarAngle: 0.2, maxPolarAngle: 1.62});
 
 // ---------- lights ----------
@@ -1031,8 +1036,9 @@ let antClock = 0, timeScale = 1, entrance = null, clockStart = Date.now();
 // Loaded ants walk down this gradient, like real ants using trail polarity and route memory underground.
 const pherH = new Float32Array(PX * PY * PZ).fill(1e9);
 const pIdx = (x, y, z) => ((x / PSZ) | 0) + ((y / PSZ) | 0) * PX + ((z / PSZ) | 0) * PX * PY;
-const pGet = (a, at, i, tau) => a[i] * Math.exp(-(simNow - at[i]) / tau);
-function pAdd(a, at, i, tau, v) { a[i] = pGet(a, at, i, tau) + v; at[i] = simNow; }
+// each ant runs on its own clock: an ant behind the last writer must not see the signal grow (elapsed time clamped at 0)
+const pGet = (a, at, i, tau) => a[i] * Math.exp(-Math.max(0, simNow - at[i]) / tau);
+function pAdd(a, at, i, tau, v) { a[i] = pGet(a, at, i, tau) + v; at[i] = Math.max(at[i], simNow); }
 const N26 = [];
 for (let z = -1; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y || z) { const l = Math.hypot(x, y, z); N26.push([x, y, z, l, x / l, y / l, z / l]); }
 const isSolid = (x, y, z) => { if (y >= VY) return false; if (!vin(x, y, z)) return true; const i = x + y * VX + z * SXY; return vox[i] !== 0 || obj[i] !== 0; };
@@ -1161,7 +1167,7 @@ function addChamber(x, cy) {
 const chamberAt = (x, y, z) => { for (const c of COL.chambers) { const ex = (x - c.x) * voxMM / c.rx, ey = (y - c.y) * voxMM / CHAMBER.ry; if (ex * ex + ey * ey <= 1) return c; } return null; };
 const inChamber = (x, y, z) => !!chamberAt(x, y, z);
 const chamberGap = depth => 12 + 0.25 * depth; // mm between chambers: closer near the top, wider below (P. badius 2-4 cm at the top)
-const TUN_W = 4.2; // tunnel diameter 1.06 body lengths (4 mm workers): ants dug in sand keep 1.06 ± 0.23 body lengths (Gravish et al. 2013)
+const TUN_W = 4.2, TUN_DIAG = TUN_W * Math.SQRT2 + 1; // tunnel diameter 1.06 body lengths (4 mm workers): ants dug in sand keep 1.06 ± 0.23 body lengths (Gravish et al. 2013)
 // cross-section the ant feels with legs and antennae: free extent along 4 lines across her heading, and the room ahead
 const SHAPE_DIRS = [0, 1, 2, 3].map(k => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
 function rayFree(x, y, z, dx, dy, dz, maxMM) {
@@ -1177,7 +1183,7 @@ function tunnelShape(a) {
   let w = 1e9, wmax = 0, nx = 0, ny = 0, nz = 0;
   for (const [c, sn] of SHAPE_DIRS) {
     const dx = ux * c + vx * sn, dy = uy * c + vy * sn, dz = uz * c + vz * sn;
-    const l = rayFree(a.x, a.y, a.z, dx, dy, dz, 6) + rayFree(a.x, a.y, a.z, -dx, -dy, -dz, 6) + voxMM;
+    const l = rayFree(a.x, a.y, a.z, dx, dy, dz, 8) + rayFree(a.x, a.y, a.z, -dx, -dy, -dz, 8) + voxMM; // 8 mm: at a shaft bottom the line up the shaft must read as long
     if (l < w) { w = l; nx = dx; ny = dy; nz = dz; } if (l > wmax) wmax = l;
   }
   return {w, wmax, nx, ny, nz, fwd: rayFree(a.x, a.y, a.z, hx, hy, hz, 2)};
@@ -1194,7 +1200,7 @@ function pickDigCell(a, under, widen) { // widen: the narrow line across the tun
     const fw = (dx * a.h.x + dy * a.h.y + dz * a.h.z) / d, dn = (dx * gX + dy * gY) / d;
     if (!under && (v >= 128 || dn < 0.3)) continue; // on the surface: only into the ground, never back into the spoil heap
     const toSite = !COL.brood && (!under || (VYS - y) * voxMM < 6) ? Math.hypot(x - COL.site.x, z - COL.site.z) * voxMM : 0; // founders sink one shaft, not many pits
-    if (toSite > TUN_W / 2 + 0.3) continue; // the founding shaft is one tunnel width across
+    if (toSite > TUN_W / 2) continue; // the founding shaft is one tunnel width across
     const cham = under && inChamber(x, y, z);
     if (under && !cham && (widen ? Math.abs(dx * widen.nx + dy * widen.ny + dz * widen.nz) / d < 0.7 : fw < 0.4)) continue; // in a tunnel the face she is heading into (the tip grows), or the walls beside her while it is narrower than a body length
     const s = (rb - d) * 0.8 + fw + dn * (under ? 0.6 : 1.2) + (v >= 128 ? 0.8 : 0) - toSite * 1.5 + Math.random() * 0.5;
@@ -1262,7 +1268,7 @@ function antMove(a, o) {
   a.x += best[0]; a.y += best[1]; a.z += best[2];
   a.h.multiplyScalar(0.5).add(_v.set(best[4], best[5], best[6])).normalize();
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
-  pAdd(pherT, pherTt, hi, ANT.tauT, a.carry || a.load ? 1 : 0.3);
+  if (a.fromFood) pAdd(pherT, pherTt, hi, ANT.tauT, 1); // recruitment trail: only laid by foragers coming home from food (Beckers et al. 1992)
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
     if (mmDist(a, COL.brood) < 2) a.odoB = 0; else a.odoB = Math.min(a.odoB + st, pherB[hi]);
@@ -1494,10 +1500,11 @@ function actWorker(a) {
           const sh = tunnelShape(a), depth = (VYS - a.y) * voxMM; sh0 = sh;
           if (COL.wantChamber && depth > 8 && COL.chambers.every(c => Math.abs(c.y - a.y) * voxMM >= chamberGap(depth) || Math.abs(c.x - a.x) * voxMM > 3 * c.rx)) {
             const side = Math.random() < 0.5 ? -1 : 1; addChamber(a.x + side * (CHAMBER.rx - 2) / voxMM, a.y + (CHAMBER.ry - 1.2) / voxMM); COL.wantChamber = false; confine = 0.6; kind = 'newChamber';
-          } else if (sh.w < TUN_W - 0.5 * voxMM && sh.wmax < TUN_W + 2.5) { confine = Math.min(1, (TUN_W - sh.w) / 1.5); widen = sh; kind = 'widen'; } // first the tunnel is brought to a body length across (whole cells: stop half a cell short); in a corner of a wider room one slanted line is short too, but that is no tunnel to widen
-          else if (sh.fwd < 1 && sh.wmax < TUN_W + 1.5) { confine = 1; kind = 'tip'; } // then it grows at its tip: only where she is hemmed in all round, facing along the tunnel
+          } else if (sh.w < TUN_W - 0.5 * voxMM && sh.wmax < TUN_DIAG) { confine = Math.min(1, (TUN_W - sh.w) / 1.5); widen = sh; kind = 'widen'; } // first the tunnel is brought to a body length across (whole cells: stop half a cell short); in a corner of a wider room one slanted line is short too, but that is no tunnel to widen
+          else if (sh.fwd < 1 && sh.wmax < TUN_DIAG) { confine = 1; kind = 'tip'; } // then it grows at its tip: only where she is hemmed in all round, facing along the tunnel
           else { confine = 0.02; kind = 'bud'; } // now and then a bud on the wall: the start of a side branch
         } else if (ch) confine = 0.6;
+        if (window.__evalHook) window.__evalHook(a, kind, sh0, confine);
         if (Math.random() < confine) { const t = pickDigCell(a, under, widen); if (t >= 0) { if (window.__digHook) window.__digHook(a, t, kind, sh0); a.target = t; a.state = 'dig'; return digTime(); } }
       }
       return under ? antMove(a, {down: 0.35, dig: true}) : goHome(a, {toW: 1.3, dig: true});
@@ -2113,10 +2120,10 @@ function pherViewUpdate(now) {
   const t = antClock, N = PX * PY * PZ; let n = 0;
   for (let i = 0; i < N && n < PH_MAX; i++) {
     let r = 0, g = 0, b = 0, a = 0;
-    const add = (c, w) => { if (w < 0.03) return; r += c[0] * w; g += c[1] * w; b += c[2] * w; a = Math.max(a, w); };
-    if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.5));
+    const add = (c, w) => { w = (w - 0.3) / 0.7; if (w < 0.05) return; r += c[0] * w; g += c[1] * w; b += c[2] * w; a = Math.max(a, w); }; // only fresh or reinforced signals: one old passage fades from view well before it is gone
+    if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.25));
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
-    if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / ANT.tauF) * 0.9);
+    if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / (ANT.tauF / 4)));
     if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, 60) * 1.5));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
     if (on('B') && pherB[i] < 1e8) add(PH.B, 0.15 + 0.5 * Math.exp(-pherB[i] / 60));

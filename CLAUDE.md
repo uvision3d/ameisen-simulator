@@ -33,7 +33,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - `digMoist()`: Bei trockenem oder nassem Sand wird kaum gegraben.
     - Grabtempo ≈ 2–3 mm³ pro Ameise und Stunde (Toffin 2010, Monaenkova 2015). Ein Gang trägt ein Voxel hinaus. Bei gröberen Voxeln ruht die Gräberin nach jeder Last `DIG_REST` (= Voxelvolumen / 0,45-mm-Voxel − 1) mal 25–60 s.
     - Aushub nie näher als 8 mm an der Schachtmündung (sonst rollt er zurück).
-    - Test-Hooks: `window.__digHook(a, cell, kind, shape)`, `window.__placeHook(a, p)`, `window.__dropHook(a)`; `terrarium.crumN` zählt Einstürze.
+    - Test-Hooks: `window.__digHook(a, cell, kind, shape)`, `window.__placeHook(a, p)`, `window.__dropHook(a)`, `window.__evalHook(a, kind, shape, confine)`; `terrarium.crumN` zählt Einstürze.
   - Werkzeug „Futter“: Honigwasser (2 mg Zucker), Fruchtfliege 1,2 mg, Grillenstück 3 mg. Wird immer auf die Oberfläche gelegt und mit gleichartigem Futter in der Nähe zusammengelegt. Zucker versickert/trocknet (τ 9 h), Beute verdirbt nach 36 h.
   - Zeitbudget: Das Ziel pro Frame (`advCap`) passt sich an das an, was zuletzt geschafft wurde, damit keine Ameise verhungert und die Kolonieuhr nicht stehen bleibt. Die Dauer von `colonyTick` wird vom Budget des nächsten Frames abgezogen.
   - Eingemauerte Ameise schiebt sich durch den Sand nach oben (Korn und Ameise tauschen den Platz, Masse bleibt).
@@ -41,7 +41,8 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
   - Jede Ameise läuft auf eigener Uhr (`a.t`). Die Kolonieuhr folgt der langsamsten. Die Arbeit pro Frame ist zeitbegrenzt (5 ms Desktop / 3 ms Handy). `effScale` zeigt die erreichte Raffung.
   - Bewegung nur durch freie Zellen (`passable`, kein Diagonal-Durchschlüpfen). Abgebissen werden nur freiliegende Körner (`pickDigCell`).
   - Felder auf ~1-mm-Raster:
-    - Grabpheromon D (τ 1000 s), Spur T (τ ≈ 58 min)
+    - Grabpheromon D (τ 1000 s), Spur T (τ ≈ 58 min; nur von Sammlerinnen gelegt, die mit Futter heimkehren)
+    - Ansicht zeigt nur frische oder verstärkte Signale (Werte unter 30 % der Sättigung ausgeblendet)
     - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
     - Alarm A
   - Aufgaben über altersabhängige Antwortschwellen (`chooseTask`, Reize in `colonyStimuli`): Brutpflege (jung), Bauen (mittel), Futtersuche (alt), Innendienst, Bestattung.
@@ -71,6 +72,6 @@ Ameise als Modell mit Körper (Dreifußgang-Animation). Offene Punkte der Expert
 ## Hinweise
 - Performance-Abwägungen (spürbare Mehrkosten gegen Realismus/Optik) mit dem Nutzer absprechen, bevor sie festgelegt werden: Messwert und Alternativen nennen.
 - Jede Änderung am Ameisenverhalten vom Projekt-Agenten `ameisen-experte` (`.claude/agents/ameisen-experte.md`) biologisch gegenprüfen lassen, bevor sie veröffentlicht wird.
-- Jede Änderung an Rendering, Simulation oder Ameisen-Schleife vom Projekt-Agenten `echtzeit-3d-experte` (`.claude/agents/echtzeit-3d-experte.md`) auf Performance (vor allem Handy) prüfen lassen.
+- Verhaltensregeln und Pheromone zusätzlich vom `ameisen-verhaltensexperte` (`.claude/agents/ameisen-verhaltensexperte.md`) prüfen lassen, Lebenszyklus, Ernährung, Physiologie und Umwelt vom `biologe` (`.claude/agents/biologe.md`).
 - Vor jeder Veröffentlichung im Browser prüfen: Sandmenge bleibt erhalten, beide Puffer identisch, keine schwebenden Körner.
 - Ziel: läuft flüssig auf Handys (adaptive Pixeldichte, kleinere Voxel nur auf Desktop).
