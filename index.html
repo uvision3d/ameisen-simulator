@@ -36,7 +36,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
 .dev{position:fixed;right:12px;top:40px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;z-index:2}
 #devbtn{background:var(--panel);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 #devpanel{width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 110px);max-height:calc(100dvh - 110px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;box-sizing:border-box;padding:14px 16px;border-radius:16px;background:var(--panel);border:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);font-size:14px}
-#devpanel[hidden]{display:none}
+#devpanel[hidden],#foodpick[hidden]{display:none}
 #devpanel h2{font-size:16px;margin:0 0 10px}
 #devpanel label{display:block;font-weight:600;margin-bottom:6px}
 #devpanel .pherlegend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;margin:6px 0 0}#devpanel .pherlegend span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:4px}
@@ -84,7 +84,9 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <button data-tool="pour" aria-pressed="false" title="Sand einstreuen"><svg viewBox="0 0 24 24"><circle cx="7" cy="5" r="1.2"/><circle cx="13" cy="7" r="1.2"/><circle cx="9" cy="11" r="1.2"/><circle cx="16" cy="12" r="1.2"/><path d="M3 20c3-4 6-5 9-5s6 1 9 5z"/></svg><span>Sand</span></button>
     <button data-tool="pack" aria-pressed="false" title="Verdichten"><svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M8 8.5l4 4 4-4"/><rect x="4" y="16" width="16" height="4" rx="1"/></svg><span>Verdichten</span></button>
     <button data-tool="ant" aria-pressed="false" title="Ameise hinzufügen"><svg viewBox="0 0 24 24"><ellipse cx="9" cy="14" rx="3" ry="2.2"/><circle cx="13.5" cy="12" r="1.6"/><circle cx="16.5" cy="10.5" r="1.5"/><path d="M7 16.5l-1.5 2M10 16.5l.5 2.5M12.5 13.8l1 2.5"/><path d="M19 3v5M16.5 5.5h5"/></svg><span>+ Ameise</span></button>
+    <button data-tool="food" aria-pressed="false" title="Futter hinlegen"><svg viewBox="0 0 24 24"><path d="M12 3c-3 4.5-5 7.5-5 10a5 5 0 0 0 10 0c0-2.5-2-5.5-5-10z"/><path d="M10 14a2 2 0 0 0 2 2"/></svg><span>Futter</span></button>
   </div>
+  <label class="tilt" id="foodpick" hidden>Futter <select id="foodkind"><option value="honey">Honigwasser</option><option value="fly">Fruchtfliege</option><option value="cricket">Grillenstück</option></select></label>
   <label class="tilt">Zeit <select id="speed"><option value="1" selected>1× (echt)</option><option value="5">5×</option><option value="20">20×</option><option value="100">100×</option><option value="1000">1000×</option><option value="10000">10000×</option></select></label>
   <label class="tilt">Kippen <input type="range" id="tilt" min="-70" max="70" value="0" step="1"><output id="tiltv">0°</output></label>
   <div class="seg">
@@ -620,7 +622,7 @@ function uploadVol() {
 // nothing), and only 1 for resting diagonally on a lower neighbour (arch action: domed chambers hold, flat
 // undercut ceilings do not). Floor and rigid bodies carry fully. Packed sand farther than SPAN from real support breaks off and falls;
 // under a resting body the allowed span is shorter because it carries the extra weight.
-let SPAN, SPAN_L, SCAP;
+let SPAN, SPAN_L, SCAP, crumN = 0; // crumN: packed voxels that lost their support (statistics)
 function setCohesion(spanMM) { SPAN = Math.min(4000, Math.max(6, Math.round(3 * spanMM / voxMM))); SPAN_L = Math.round(SPAN * 0.45); SCAP = SPAN + 4; }
 // sand parameters derived from moisture (water saturation S of the pore space, 0..1):
 //   capillary bridge force F = 2π·γw·R (γw = 0.072 N/m, grain d = 0.2 mm), Rumpf tensile strength σt = (1−ε)/ε · F/d²
@@ -664,21 +666,24 @@ function lone(x, y, z, ux, uy) {
 // sides becomes packed sand after a while, if it would be carried there (support taken from its packed neighbours)
 let conC = 0, conN = 0;
 const CONS_N = Math.max(6, Math.round(6 * (0.9 / voxMM) ** 3)); // chunks per pass: same consolidation rate per volume at every resolution
+const conSkip = new Uint8Array(lc.length);
 function consolidate(chunks) {
-  const nC = lc.length, ux = -D0y, uy = D0x;
+  const nC = lc.length, ux = -D0y, uy = D0x, sup1 = (x, y, z, add, d) => { if (!vin(x, y, z)) return d; const j = x + y * VX + z * SXY, v = vox[j]; return v && v < 128 && sup[j] + add < d ? sup[j] + add : d; };
   for (let k = 0; k < chunks; k++) {
     const c = conC = (conC + 1) % nC; if (!lc[c] || act[c]) continue; // only chunks that have come to rest
-    const cz = (c / KXY) | 0, cy = ((c - cz * KXY) / KX) | 0, cx = c - cz * KXY - cy * KX;
+    if (conSkip[c]) { conSkip[c]--; continue; } // nothing bound here last time: look again a few passes later
+    const cz = (c / KXY) | 0, cy = ((c - cz * KXY) / KX) | 0, cx = c - cz * KXY - cy * KX; let got = 0;
     for (let z = cz * 8; z < Math.min(VZ, cz * 8 + 8); z++) for (let y = cy * 8; y < Math.min(VY, cy * 8 + 8); y++) for (let x = cx * 8; x < Math.min(VX, cx * 8 + 8); x++) {
       const i = x + y * VX + z * SXY, v = vox[i]; if (v < 128 || vvx[i] || vvy[i] || Math.random() > 0.3) continue;
       if (!isSolidG(x + D0x, y + D0y, z) || solid6(x, y, z) < 4) continue;
       let d = 1e9; const X = x + D0x, Y = y + D0y;
       if (!vin(X, Y, z)) d = Y < VY ? 0 : 1e9; else { const j = X + Y * VX + z * SXY; if (obj[j]) d = 0; else if (vox[j] && vox[j] < 128) d = sup[j] + (lone(x, y, z, ux, uy) ? PILLAR : 0); }
-      for (const [ax, ay, az] of [[ux, uy, 0], [-ux, -uy, 0], [0, 0, 1], [0, 0, -1]]) { const q = [X + ax, Y + ay, z + az]; if (vin(...q)) { const j = q[0] + q[1] * VX + q[2] * SXY; if (vox[j] && vox[j] < 128) d = Math.min(d, sup[j] + 1); } }
-      for (const f of FACES) { const q = [x + f[0], y + f[1], z + f[2]]; if (vin(...q)) { const j = q[0] + q[1] * VX + q[2] * SXY; if (vox[j] && vox[j] < 128) d = Math.min(d, sup[j] + 3); } }
+      d = sup1(X + ux, Y + uy, z, 1, d); d = sup1(X - ux, Y - uy, z, 1, d); d = sup1(X, Y, z + 1, 1, d); d = sup1(X, Y, z - 1, 1, d); // diagonal supports below
+      d = sup1(x + 1, y, z, 3, d); d = sup1(x - 1, y, z, 3, d); d = sup1(x, y + 1, z, 3, d); d = sup1(x, y - 1, z, 3, d); d = sup1(x, y, z + 1, 3, d); d = sup1(x, y, z - 1, 3, d);
       if (d > SPAN) continue;
-      vox[i] = v - 127; sup[i] = d; lc[c]--; conN++; touch(x, y, z); act[c] = 0; // stays asleep: nothing moves
+      vox[i] = v - 127; sup[i] = d; lc[c]--; conN++; got++; touch(x, y, z); act[c] = 0; // stays asleep: nothing moves
     }
+    if (!got) conSkip[c] = 8;
   }
 }
 const isSolidG = (x, y, z) => !vin(x, y, z) ? y < VY : vox[x + y * VX + z * SXY] !== 0 || obj[x + y * VX + z * SXY] !== 0;
@@ -774,6 +779,7 @@ function supSolve(full, bb) {
       if (x < cx0) cx0 = x; if (x > cx1) cx1 = x; if (y < cy0) cy0 = y; if (y > cy1) cy1 = y; if (z < cz0) cz0 = z; if (z > cz1) cz1 = z;
     }
   }
+  crumN += n;
   if (n) { const b = [cx0, cy0, cz0, cx1, cy1, cz1]; recheck.push({b, t: stepN + 30}, {b, t: stepN + 90}); }
   return n;
 }
@@ -1089,7 +1095,7 @@ function resetAnts() {
   for (const l of [ants, brood, food]) for (const o of l) if (o.mesh) { terr.remove(o.mesh); }
   ants.length = brood.length = food.length = 0;
   for (const f of [pherD, pherT, pherA]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
-  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; foundNest();
+  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; foundNest();
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(6 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
   COL.queen = newAnt(at(), {queen: true, res: 40, life: 1e9, age: 400, path: []});
@@ -1134,17 +1140,49 @@ function queenField() {
 }
 function foundNest() { // the workers have dug deep enough: the brood is carried in, the queen follows
   const g = queenField(); if (!g) return false;
-  COL.goal = g; COL.brood = {...g}; pherB.set(pherQ);
+  COL.goal = g; COL.brood = {...g}; pherB.set(pherQ); addChamber(g.x, g.y + 1 / voxMM);
   for (const a of ants) if (!a.queen && !a.dead && !a.carry && !a.load) a.taskSince = simNow - 3 * HOUR; // everybody reconsiders
   COL.nextStim = 0; return true;
 }
+// one trip carries out one voxel. At 0.45 mm that gives ~3 mm³ per ant and hour (L. niger 0.55 cm²/h in a 2 mm layer by
+// 50 ants, Toffin et al. 2010; S. invicta 0.5-3 mm³/h, Monaenkova et al. 2015); on coarser grids a voxel holds several
+// pellets, so the digger pauses after each load for the trips it stands for (DIG_REST = voxel volume / 0.45 mm voxel - 1)
+const digTime = () => rnd(...ANT.dig), DIG_REST = Math.max(0, (voxMM / 0.45) ** 3 - 1);
 function addFood(type, p, mg) { const f = {type, x: p.x, y: p.y, z: p.z, mg, mesh: null}; food.push(f); return f; }
 const stepTime = (a, len) => len * VOX * 120 / ((a.queen ? 6 : a.carry || a.load ? ANT.speedLoaded : ANT.speed) * (outside(a.x, a.y, a.z) ? 1 : ANT.underground) * (a.state === 'alarm' ? 1.6 : 1));
-const CONF = (() => { const r = 1.5 / voxMM, R = Math.ceil(r), o = []; for (let z = -R; z <= R; z++) for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if ((x || y || z) && Math.hypot(x, y, z) <= r) o.push([x, y, z]); return o; })();
-function openness(a) { let f = 0; for (const o of CONF) if (antFree(a.x + o[0], a.y + o[1], a.z + o[2])) f++; return f / CONF.length; } // free share within 1.5 mm
-const CHAMBER = {rx: 7, ry: 2.9}; // brood chamber: flat, about 14 mm wide and ~6 mm high (L. niger galleries 5.5-5.9 mm high, Khuong et al. 2016)
-const inChamber = (x, y, z) => COL.brood && Math.hypot((x - COL.brood.x) * voxMM / CHAMBER.rx, (y - COL.brood.y - 1 / voxMM) * voxMM / CHAMBER.ry) <= 1;
-function pickDigCell(a, under) {
+const CHAMBER = {rx: 7, ry: 2.9}; // chambers: flat, about 14 mm wide and ~6 mm high (L. niger galleries 5.5-5.9 mm high, Khuong et al. 2016)
+// the nest grows as a shaft with flat chambers strung along it (Tschinkel 2004, 2015): the first holds the brood, further
+// ones are started as niches beside the tunnel once the colony needs room, spaced more widely the deeper they lie
+function addChamber(x, cy) {
+  const m = CHAMBER.rx / voxMM + 1 / voxMM; x = Math.max(m, Math.min(VX - 1 - m, x)); // kept clear of the side walls
+  const rx = Math.max(4.5, CHAMBER.rx - 0.025 * (VYS - cy) * voxMM); // the nest is top-heavy: deeper chambers are smaller (Tschinkel 2004)
+  COL.chambers.push({x, y: cy, z: VZ >> 1, rx}); return COL.chambers[COL.chambers.length - 1];
+}
+const chamberAt = (x, y, z) => { for (const c of COL.chambers) { const ex = (x - c.x) * voxMM / c.rx, ey = (y - c.y) * voxMM / CHAMBER.ry; if (ex * ex + ey * ey <= 1) return c; } return null; };
+const inChamber = (x, y, z) => !!chamberAt(x, y, z);
+const chamberGap = depth => 12 + 0.25 * depth; // mm between chambers: closer near the top, wider below (P. badius 2-4 cm at the top)
+const TUN_W = 4.2; // tunnel diameter 1.06 body lengths (4 mm workers): ants dug in sand keep 1.06 ± 0.23 body lengths (Gravish et al. 2013)
+// cross-section the ant feels with legs and antennae: free extent along 4 lines across her heading, and the room ahead
+const SHAPE_DIRS = [0, 1, 2, 3].map(k => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
+function rayFree(x, y, z, dx, dy, dz, maxMM) {
+  const n = Math.round(maxMM / voxMM); let k = 1;
+  for (; k <= n; k++) if (!antFree(Math.round(x + dx * k), Math.round(y + dy * k), Math.round(z + dz * k))) break;
+  return (k - 1) * voxMM;
+}
+function tunnelShape(a) {
+  let hx = a.h.x, hy = a.h.y, hz = a.h.z; const hl = Math.hypot(hx, hy, hz) || 1; hx /= hl; hy /= hl; hz /= hl;
+  // two unit vectors across the heading
+  let ux = -hy, uy = hx, uz = 0; let ul = Math.hypot(ux, uy); if (ul < 0.3) { ux = 0; uy = hz; uz = -hy; ul = Math.hypot(uy, uz); } ux /= ul; uy /= ul; uz /= ul;
+  const vx = hy * uz - hz * uy, vy = hz * ux - hx * uz, vz = hx * uy - hy * ux;
+  let w = 1e9, wmax = 0, nx = 0, ny = 0, nz = 0;
+  for (const [c, sn] of SHAPE_DIRS) {
+    const dx = ux * c + vx * sn, dy = uy * c + vy * sn, dz = uz * c + vz * sn;
+    const l = rayFree(a.x, a.y, a.z, dx, dy, dz, 6) + rayFree(a.x, a.y, a.z, -dx, -dy, -dz, 6) + voxMM;
+    if (l < w) { w = l; nx = dx; ny = dy; nz = dz; } if (l > wmax) wmax = l;
+  }
+  return {w, wmax, nx, ny, nz, fwd: rayFree(a.x, a.y, a.z, hx, hy, hz, 2)};
+}
+function pickDigCell(a, under, widen) { // widen: the narrow line across the tunnel ({nx, ny, nz}), she bites only into the walls along it
   const r = Math.max(1, Math.round(ANT.body / voxMM)), rb = ANT.body / voxMM; let best = -1, bs = -1e9;
   for (let dz = -r; dz <= r; dz++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     const d = Math.hypot(dx, dy, dz); if (!d || d > r + 0.5) continue;
@@ -1155,10 +1193,10 @@ function pickDigCell(a, under) {
     if (!exposed) continue;
     const fw = (dx * a.h.x + dy * a.h.y + dz * a.h.z) / d, dn = (dx * gX + dy * gY) / d;
     if (!under && (v >= 128 || dn < 0.3)) continue; // on the surface: only into the ground, never back into the spoil heap
-    const toSite = !under && !COL.brood ? Math.hypot(x - COL.site.x, z - COL.site.z) * voxMM : 0; // founders widen one shaft, not many pits
-    if (toSite > 1.3) continue; // the founding shaft is about 2.5 mm across
+    const toSite = !COL.brood && (!under || (VYS - y) * voxMM < 6) ? Math.hypot(x - COL.site.x, z - COL.site.z) * voxMM : 0; // founders sink one shaft, not many pits
+    if (toSite > TUN_W / 2 + 0.3) continue; // the founding shaft is one tunnel width across
     const cham = under && inChamber(x, y, z);
-    if (under && !cham && fw < 0.4) continue; // in a tunnel only the face she is heading into: the tunnel grows at its tip
+    if (under && !cham && (widen ? Math.abs(dx * widen.nx + dy * widen.ny + dz * widen.nz) / d < 0.7 : fw < 0.4)) continue; // in a tunnel the face she is heading into (the tip grows), or the walls beside her while it is narrower than a body length
     const s = (rb - d) * 0.8 + fw + dn * (under ? 0.6 : 1.2) + (v >= 128 ? 0.8 : 0) - toSite * 1.5 + Math.random() * 0.5;
     if (s > bs) { bs = s; best = i; }
   }
@@ -1175,7 +1213,7 @@ function freeSpotNear(a, wantFloor) { // a free cell next to the ant to put some
 }
 function placeGrain(a) {
   const p = freeSpotNear(a, true); if (!p) return false;
-  const i = p.x + p.y * VX + p.z * SXY;
+  const i = p.x + p.y * VX + p.z * SXY; if (window.__placeHook) window.__placeHook(a, p);
   // outside the spoil is a moist pellet that sticks where it is put (crater wall); it still falls if nothing carries it
   const ux = -D0y, uy = D0x; let pocket = 0; // diagonal supports below (grains of unequal shape only lie still in a hollow)
   for (const [ax, ay, az] of [[ux, uy, 0], [-ux, -uy, 0], [0, 0, 1], [0, 0, -1]]) if (isSolid(p.x + D0x + ax, p.y + D0y + ay, p.z + az)) pocket++;
@@ -1246,7 +1284,7 @@ function goHome(a, o) {
     if (++a.homeTries > 40) {
       a.homeTries = 0;
       if (a.load) { a.state = a.load.kind === 'brood' ? 'putBrood' : 'dropLoad'; return 0.5; }
-      if (!a.carry) { const t = pickDigCell(a, true); if (t >= 0) { a.task = 'dig'; a.since = simNow; a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
+      if (!a.carry) { const t = pickDigCell(a, true); if (t >= 0) { a.task = 'dig'; a.since = simNow; a.target = t; a.state = 'dig'; return digTime(); } }
     }
   } else a.homeTries = 0;
   return antMove(a, Object.assign({to: a.home, toW: 2, field: i => pherH[i]}, o));
@@ -1261,6 +1299,24 @@ function chooseTask(a) {
   for (const k in p) { r -= p[k]; if (r <= 0) { a.task = k; break; } }
   a.taskSince = simNow; a.state = 'go';
 }
+// mm³: founding shaft and brood chamber, then less than proportional to the colony (Toffin et al. 2009: 0.40 cm² per ant with 50, 0.25 with 300)
+const nestTarget = (workers, br) => 1500 + 130 * (workers + br.reduce((s, b) => s + (b.kind === 'egg' ? 0.05 : b.kind === 'larva' ? 0.3 : 0.5), 0)) ** 0.8;
+// free volume under the surface, counted one depth slice per call so the cost is spread out (a full count every ~80 min)
+function nestVolumeStep() {
+  // only cells with sand above them count: craters, pits from the dig tool or a tilted surface are not nest
+  const z = COL.voidZ; let n = 0;
+  for (let x = 0; x < VX; x++) { let cov = false; for (let y = VY - 1, i = x + y * VX + z * SXY; y >= 0; y--, i -= VX) { if (vox[i] !== 0 || obj[i] !== 0) cov = true; else if (cov) n++; } }
+  COL.voidAcc += n;
+  if (++COL.voidZ >= VZ) { COL.voidMM3 = COL.voidAcc * voxMM ** 3; COL.voidAcc = 0; COL.voidZ = 0; }
+}
+function chamberDug(c) { // free share of a chamber's cross-section below the surface (sampled every other cell); stays done once dug out
+  if (c.dug) return 1;
+  let f = 0, n = 0; const rx = c.rx / voxMM, ry = CHAMBER.ry / voxMM, yTop = Math.min(c.y + ry, VYS - 1);
+  for (let z = 1; z < VZ - 1; z += 2) for (let y = Math.ceil(c.y - ry); y <= yTop; y += 2) for (let x = Math.ceil(c.x - rx); x <= c.x + rx; x += 2) {
+    const ex = (x - c.x) / rx, ey = (y - c.y) / ry; if (ex * ex + ey * ey <= 1 && vin(x, y, z)) { n++; if (antFree(x, y, z)) f++; }
+  }
+  const r = n ? f / n : 1; if (r > 0.6) c.dug = true; return r;
+}
 function colonyStimuli() {
   const L = living(), w = L.filter(a => !a.queen), larvae = brood.filter(b => b.kind === 'larva');
   const hungryL = larvae.filter(b => simNow - b.lastFed > DAY).length, misplaced = COL.brood ? brood.filter(b => mmDist(b, COL.brood) > 5).length : brood.length;
@@ -1268,7 +1324,14 @@ function colonyStimuli() {
   const nurses = w.filter(a => a.task === 'nurse').length;
   COL.stim.nurse = Math.min(1, (hungryL + misplaced * 2 + 1) / (1 + nurses * 3) * (brood.length || COL.queen && !COL.queen.dead ? 1 : 0.2));
   COL.stim.forage = Math.min(1, Math.max(0, 1 - avgRes / BIO.resMax) * 1.6 + (hungryL && store < 0.1 ? 0.4 : 0) + (COL.queen && COL.queen.res < 20 ? 0.3 : 0));
-  COL.stim.dig = COL.brood ? 0.25 + (w.length + brood.length > 40 ? 0.3 : 0) : 1; // no nest yet: digging is urgent
+  // nest size follows the colony (Tschinkel 2004; Rasse & Deneubourg 2001; Toffin et al. 2010: 50 L. niger stop at
+  // ~16 cm² in a thin arena): digging fades once the nest offers its target volume, and picks up again as the colony grows
+  nestVolumeStep();
+  const need = nestTarget(w.length, brood), lack = Math.max(0, need - COL.voidMM3) / need;
+  COL.stim.dig = COL.brood ? 0.03 + 0.6 * Math.min(1, lack * 2) : 1; // no nest yet: digging is urgent
+  // a further chamber once the colony needs room and every chamber so far is dug out
+  if (lack < 0.05) COL.wantChamber = false; // the room was found by widening
+  if (COL.brood && lack > 0.15 && !COL.wantChamber) { const open = COL.chambers.find(c => !c.dug); COL.wantChamber = !open || chamberDug(open) > 0.6 && COL.chambers.every(c => c.dug); }
 }
 function meet(a) { // antennation, trophallaxis, finding the dead
   if (simNow < a.nextMeet) return 0;
@@ -1298,7 +1361,7 @@ function actQueen(a) {
     let free = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) free++;
     const goal = COL.goal, there = goal ? mmDist(a, goal) < 3 : under && depth > 18 && free >= 16;
     if (there && isSolid(a.x + D0x, a.y + D0y, a.z) || COL.goal && under && depth > 10 && simNow - a.born > 8 * HOUR) { // the deep chamber (or, after long searching, wherever she is)
-      COL.settled = true; if (!COL.goal) { COL.brood = {x: a.x, y: a.y, z: a.z}; }
+      COL.settled = true; if (!COL.goal) { COL.brood = {x: a.x, y: a.y, z: a.z}; addChamber(a.x, a.y + 1 / voxMM); }
       let d = 0; for (let k = a.path.length - 1; k >= 0; k--) { d += 1; if (d < pherB[a.path[k]]) pherB[a.path[k]] = d; } // her way in becomes the route to the brood
       a.path = null; a.state = 'rest'; return rnd(60, 300);
     }
@@ -1324,7 +1387,7 @@ function actWorker(a) {
       if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
-    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); return 0.2;
+    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (DIG_REST > 0.05 && a.task === 'dig') { a.state = 'rest'; return rnd(25, 60) * DIG_REST; } return 0.2;
     case 'drink': { const f = a.target; if (f && f.mg > 0) { const mg = Math.min(BIO.crop - a.crop, f.mg); a.crop += mg; f.mg -= mg; } a.fromFood = true; a.odoF = 0; a.exit = null; a.state = 'go'; a.h.negate(); return 0.2; }
     case 'cut': { const f = a.target; if (f && f.mg > 0) { const mg = Math.min(BIO.piece, f.mg); f.mg -= mg; a.load = {kind: 'protein', mg}; a.fromFood = true; a.odoF = 0; a.exit = null; } a.state = 'go'; a.h.negate(); return 0.2; }
     case 'feed': { const L = a.target; // feeding a larva with protein from the store (and sugar from the crop)
@@ -1411,22 +1474,32 @@ function actWorker(a) {
       if (a.carry) {
         if (!under) {
           if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = COL.brood ? {...a.exit} : {...COL.site}; a.dropDist = rnd(6, 18) / voxMM; } // crater wall 1-2 cm from the hole; founders all return to the one shaft
-          if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist) { a.state = 'drop'; return ANT.drop; }
+          if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist && Math.hypot(a.x - COL.site.x, a.z - COL.site.z) * voxMM >= 8) { a.state = 'drop'; return ANT.drop; } // never at the mouth of the shaft: loose spoil would roll back in
           return antMove(a, {away: a.exit});
         }
-        if (simNow - a.since > 300) { a.state = 'drop'; return ANT.drop; }
+        if (simNow - a.since > 300) { if (window.__dropHook) window.__dropHook(a); a.state = 'drop'; return ANT.drop; }
         return antMove(a, {field: i => pherH[i], up: 0.8, to: a.home, toW: 0.5});
       }
       let free = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) free++;
       const D = pGet(pherD, pherDt, pIdx(a.x, a.y, a.z), ANT.tauD);
       const site = COL.brood ? a.home : COL.site, atSite = under || Math.hypot(a.x - site.x, a.z - site.z) * voxMM < 2; // on the surface they dig only at the shaft
-      // digging concentrates where the ant is hemmed in (a tunnel tip, a narrow hole), hardly in open space:
-      // that is what keeps tunnels about one body wide instead of widening into pits
-      const op = under || !COL.brood ? openness(a) : 0.5, cham = inChamber(a.x, a.y, a.z) && mmDist(a, COL.brood) < CHAMBER.rx + 1;
-      // tip of a 2-3 mm tunnel: ~30 % open within 1.5 mm, the middle of such a tunnel ~45 %; the founding shaft is limited by its radius instead
-      const confine = cham ? 0.6 : !under ? 1 : Math.max(0, Math.min(1, (0.46 - op) / 0.15)) ** 2;
-      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * confine * digMoist() * COL.stim.dig / 0.25;
-      if (Math.random() < rate * 0.05) { const t = pickDigCell(a, under); if (t >= 0) { a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
+      // digging concentrates where the ant is hemmed in: at a tunnel tip, and on walls while the tunnel is narrower than
+      // about one body length (she cannot brace herself across a wider one); hardly anywhere else. A new chamber is started
+      // where a tunnel has gone deep enough below the last one and the colony needs room.
+      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * digMoist() * COL.stim.dig / 0.25;
+      if (Math.random() < rate * 0.05) { // the surroundings are only felt out when she is about to dig
+        const ch = under ? chamberAt(a.x, a.y, a.z) : null;
+        let confine = 1, widen = null, kind = under ? 'chamber' : 'surface', sh0 = null;
+        if (under && !ch) {
+          const sh = tunnelShape(a), depth = (VYS - a.y) * voxMM; sh0 = sh;
+          if (COL.wantChamber && depth > 8 && COL.chambers.every(c => Math.abs(c.y - a.y) * voxMM >= chamberGap(depth) || Math.abs(c.x - a.x) * voxMM > 3 * c.rx)) {
+            const side = Math.random() < 0.5 ? -1 : 1; addChamber(a.x + side * (CHAMBER.rx - 2) / voxMM, a.y + (CHAMBER.ry - 1.2) / voxMM); COL.wantChamber = false; confine = 0.6; kind = 'newChamber';
+          } else if (sh.w < TUN_W - 0.5 * voxMM && sh.wmax < TUN_W + 2.5) { confine = Math.min(1, (TUN_W - sh.w) / 1.5); widen = sh; kind = 'widen'; } // first the tunnel is brought to a body length across (whole cells: stop half a cell short); in a corner of a wider room one slanted line is short too, but that is no tunnel to widen
+          else if (sh.fwd < 1 && sh.wmax < TUN_W + 1.5) { confine = 1; kind = 'tip'; } // then it grows at its tip: only where she is hemmed in all round, facing along the tunnel
+          else { confine = 0.02; kind = 'bud'; } // now and then a bud on the wall: the start of a side branch
+        } else if (ch) confine = 0.6;
+        if (Math.random() < confine) { const t = pickDigCell(a, under, widen); if (t >= 0) { if (window.__digHook) window.__digHook(a, t, kind, sh0); a.target = t; a.state = 'dig'; return digTime(); } }
+      }
       return under ? antMove(a, {down: 0.35, dig: true}) : goHome(a, {toW: 1.3, dig: true});
     }
     default: // idle: short patrols inside the nest, close to the brood
@@ -1449,6 +1522,23 @@ function dropAnt(p) {
   const x = Math.max(0, Math.min(VX - 1, Math.floor(p.x))), z = Math.max(1, Math.min(VZ - 2, Math.floor(p.z)));
   let y = VY - 1; while (y > 0 && antFree(x, y - 1, z)) y--;
   return antFree(x, y, z) ? addWorker({x, y, z}) : null;
+}
+// food put in by the keeper: a drop of honey water (sugar, 5 mg) or a fruit fly / small cricket piece (protein, 1-3 mg),
+// on the first open cell in front of the tapped spot that has ground under it, or on the surface above it
+const FOOD_KIND = {honey: ['sugar', 2], fly: ['protein', 1.2], cricket: ['protein', 3]}; // a 5 mg drop of honey water holds ~2 mg sugar
+function dropFood(p, kind) {
+  if (!p || !p.hit) return null;
+  const [type, mg] = FOOD_KIND[kind] || FOOD_KIND.honey;
+  let c = null;
+  for (let k = 0; k < 12 / Math.max(0.5, voxMM) && !c; k++) {
+    let x = Math.floor(p.x - p.d[0] * k * 0.5), y = Math.floor(p.y - p.d[1] * k * 0.5), z = Math.floor(p.z - p.d[2] * k * 0.5);
+    if (!antFree(x, y, z)) continue;
+    while (y > 0 && antFree(x, y - 1, z)) y--; // it falls onto the ground below
+    c = outside(x, y, z) ? {x, y, z} : null; break; // in the nest: keepers feed on the surface, the foragers carry it in
+  }
+  if (!c) { const x = Math.max(0, Math.min(VX - 1, Math.floor(p.x))), z = Math.max(1, Math.min(VZ - 2, Math.floor(p.z))); let y = VY - 1; while (y > 0 && antFree(x, y - 1, z)) y--; if (!antFree(x, y, z)) return null; c = {x, y, z}; }
+  const old = food.find(f => !f.inside && f.type === type && mmDist(f, c) < 2); if (old) { old.mg += mg; return old; } // a second drop runs into the first
+  const f = addFood(type, c, mg); f.inside = false; return f;
 }
 function addWorker(c) {
   const a = newAnt(c, {age: rnd(20, 120), t: antClock, task: 'idle', taskSince: antClock - 3 * HOUR});
@@ -1517,6 +1607,8 @@ function colonyTick(dt) {
       if (b.fed >= BIO.larvaProtein && age >= BIO.larva) { b.kind = 'pupa'; b.stage = simNow; }
     }
   }
+  // food on the surface goes off: honey water seeps away and dries (~9 h), prey dries out within 1-2 days (keeper practice)
+  for (const f of food) if (!f.inside) { f.age = (f.age || 0) + dt; if (f.type === 'sugar') f.mg *= Math.exp(-dt / (9 * HOUR)); else if (f.age > 36 * HOUR) f.mg = 0; }
   for (const f of food.slice()) if (f.mg <= 0.005) { food.splice(food.indexOf(f), 1); if (f.mesh) terr.remove(f.mesh); }
   if (simNow >= COL.nextStim) { colonyStimuli(); COL.nextStim = simNow + 120; }
   if (!COL.brood && simNow >= COL.nextNest) { COL.nextNest = simNow + 600; foundNest(); }
@@ -1533,21 +1625,23 @@ function settleItems() {
 }
 // every ant runs on its own clock; the colony clock advances to what the slowest one has really simulated, so
 // fast time-lapse never lets physiology run ahead of behaviour (the effective speed is shown with the clock)
-let effScale = 1, rr = 0;
+let effScale = 1, rr = 0, tickMs = 0, advCap = Infinity;
 function antsUpdate(dt) {
-  const target = antClock + dt * timeScale, t0 = performance.now(), budget = innerWidth < 800 ? 3 : 5, n0 = ants.length;
-  let reached = target, out = false;
+  // the frame's goal is capped near what the budget managed lately, so every ant gets there and none is starved by the
+  // ones processed first (otherwise the colony clock, which follows the slowest ant, stalls at high time-lapse)
+  const target = antClock + Math.min(dt * timeScale, advCap), t0 = performance.now(), budget = Math.max(1, (isMobile ? 3 : 5) - tickMs), n0 = ants.length;
+  let reached = target, out = false, n = 0; // the clock is read every 8 actions over all ants; last frame's colony bookkeeping is paid out of this budget
   for (let k = 0; k < n0; k++) {
     const a = ants[(k + rr) % n0];
     if (a.dead) { a.t = target; continue; }
     if (a.t + a.wait > target) continue;
-    let n = 0;
-    while (a.t + a.wait <= target && !out && (++n & 15 || performance.now() - t0 < budget || (out = true, false))) { a.t += a.wait; const px = a.x, py = a.y, pz = a.z; a.wait = antAct(a); if (window.__antCheck) window.__antCheck(a, px, py, pz); }
+    while (a.t + a.wait <= target && !out && (++n & 7 || performance.now() - t0 < budget || (out = true, false))) { a.t += a.wait; const px = a.x, py = a.y, pz = a.z; a.wait = antAct(a); if (window.__antCheck) window.__antCheck(a, px, py, pz); }
     if (a.t + a.wait <= target) reached = Math.min(reached, a.t + a.wait);
   }
   rr = (rr + 1) % Math.max(1, ants.length);
+  advCap = out ? Math.max(0.05, (reached - antClock) * 0.8, Math.min(advCap, dt * timeScale) * 0.6) : Math.min(advCap, dt * timeScale) * 1.3 + 0.05;
   const adv = reached - antClock; effScale = dt > 0 ? adv / dt : 1;
-  simNow = reached; colonyTick(adv); antClock = reached;
+  simNow = reached; const tc = performance.now(); colonyTick(adv); tickMs = performance.now() - tc; antClock = reached;
   if ((fN & 7) === 0) settleItems();
 }
 // ---------- drawing ----------
@@ -1863,12 +1957,13 @@ function gpuQuery(ray3, onDone) {
 // ---------- interaction ----------
 let tool = 'view', painting = false, lastP = null, pointerNDC = new THREE.Vector2();
 const ray = new THREE.Raycaster();
-const hints = {view: 'Ziehen zum Drehen, mittlere/rechte Maustaste zum Verschieben, Mausrad oder zwei Finger zum Zoomen', dig: 'Auf den Sand tippen oder wischen, um zu graben', pour: 'Gedrückt halten, um Sand einzurieseln', pack: 'Über losen Sand wischen, um ihn festzudrücken', ant: 'Auf den Sand oder in einen Tunnel tippen: dort wird eine Arbeiterin abgesetzt'};
+const hints = {view: 'Ziehen zum Drehen, mittlere/rechte Maustaste zum Verschieben, Mausrad oder zwei Finger zum Zoomen', dig: 'Auf den Sand tippen oder wischen, um zu graben', pour: 'Gedrückt halten, um Sand einzurieseln', pack: 'Über losen Sand wischen, um ihn festzudrücken', ant: 'Auf den Sand oder in einen Tunnel tippen: dort wird eine Arbeiterin abgesetzt', food: 'Auf den Sand tippen: Futter wird auf die Oberfläche gelegt, die Sammlerinnen holen es'};
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => {
   tool = b.dataset.tool; if (followIdx >= 0) { followIdx = ants.length; $('#follow').click(); }
   document.querySelectorAll('[data-tool]').forEach(o => o.setAttribute('aria-pressed', o === b));
   controls.enableRotate = tool === 'view';
   $('#hint').textContent = hints[tool];
+  $('#foodpick').hidden = tool !== 'food';
 }));
 const _inv = new THREE.Matrix4(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
 // pointer ray in voxel coordinates, clipped to the sand volume
@@ -1932,7 +2027,7 @@ function onQuery(h, top1, top2) {
   if (painting) gpuBrush(h);
 }
 function setNDC(e) { const r = canvas.getBoundingClientRect(); pointerNDC.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); }
-canvas.addEventListener('pointerdown', e => { if (tool === 'view' || !e.isPrimary || e.button !== 0) return; if (tool === 'ant') { setNDC(e); dropAnt(pickVoxel()); return; } painting = true; setNDC(e); if (simGPU) return; lastP = pickVoxel(); brush(lastP); });
+canvas.addEventListener('pointerdown', e => { if (tool === 'view' || !e.isPrimary || e.button !== 0) return; if (tool === 'ant') { setNDC(e); dropAnt(pickVoxel()); return; } if (tool === 'food') { setNDC(e); dropFood(pickVoxel(), $('#foodkind').value); return; } painting = true; setNDC(e); if (simGPU) return; lastP = pickVoxel(); brush(lastP); });
 canvas.addEventListener('pointermove', e => {
   if (!painting || !e.isPrimary) return; setNDC(e);
   if (simGPU) return;
@@ -2145,7 +2240,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {get conN() { return conN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, pherH, pherB, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, tunnelShape, nestTarget, chamberDug, pherH, pherB, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>

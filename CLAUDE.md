@@ -26,12 +26,22 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Aushub wird 6–18 mm vom Loch als festes Kügelchen abgelegt (Kraterwall).
     - Alle 10 min prüft `foundNest`/`queenField` (Breitensuche), ob eine erreichbare Stelle ≥ 15 mm tief mit etwas Raum existiert. Dann wird die Brut eingetragen, und die Königin folgt.
   - Unter der Erde = Sand darüber oder tiefer als 4 mm unter der Oberfläche (`outside`).
+  - Nestform (Tschinkel 2004/2015, Gravish 2013, Khuong 2016):
+    - Gänge: `tunnelShape` misst den Querschnitt quer zur Laufrichtung (4 Linien, je bis 6 mm) und den Platz voraus. Erst wird quer zur engsten Linie auf `TUN_W` = 4,2 mm verbreitert, aber nur wenn der Querschnitt rundum eng ist (keine Raumecken). Dann wird an der Spitze weitergegraben. Selten entsteht eine Knospe für einen Seitengang.
+    - Kammern: `COL.chambers`, flach (Breite je nach Tiefe 9–14 mm, Höhe 5,8 mm, über die ganze Boxtiefe). Die erste ist die Brutkammer. Weitere entstehen als Nische neben dem Gang, wenn Platz fehlt, alle bisherigen ausgegraben sind und der Abstand ≥ 12 mm + 0,25·Tiefe ist.
+    - Nestgröße: Ziel `nestTarget` = 1500 mm³ + 130·(Arbeiterinnen + Brut gewichtet)^0,8 (Toffin 2009/2010). `nestVolumeStep` zählt pro Aufruf eine z-Scheibe, nur Hohlraum mit Sand darüber. Der Grabreiz fällt bei erreichtem Ziel auf 0,03.
+    - `digMoist()`: Bei trockenem oder nassem Sand wird kaum gegraben.
+    - Grabtempo ≈ 2–3 mm³ pro Ameise und Stunde (Toffin 2010, Monaenkova 2015). Ein Gang trägt ein Voxel hinaus. Bei gröberen Voxeln ruht die Gräberin nach jeder Last `DIG_REST` (= Voxelvolumen / 0,45-mm-Voxel − 1) mal 25–60 s.
+    - Aushub nie näher als 8 mm an der Schachtmündung (sonst rollt er zurück).
+    - Test-Hooks: `window.__digHook(a, cell, kind, shape)`, `window.__placeHook(a, p)`, `window.__dropHook(a)`; `terrarium.crumN` zählt Einstürze.
+  - Werkzeug „Futter“: Honigwasser (2 mg Zucker), Fruchtfliege 1,2 mg, Grillenstück 3 mg. Wird immer auf die Oberfläche gelegt und mit gleichartigem Futter in der Nähe zusammengelegt. Zucker versickert/trocknet (τ 9 h), Beute verdirbt nach 36 h.
+  - Zeitbudget: Das Ziel pro Frame (`advCap`) passt sich an das an, was zuletzt geschafft wurde, damit keine Ameise verhungert und die Kolonieuhr nicht stehen bleibt. Die Dauer von `colonyTick` wird vom Budget des nächsten Frames abgezogen.
   - Eingemauerte Ameise schiebt sich durch den Sand nach oben (Korn und Ameise tauschen den Platz, Masse bleibt).
   - Werkzeug „+ Ameise“: Tippen setzt eine Arbeiterin ab, in einen Tunnel vor der Scheibe oder auf die Oberfläche über der getippten Stelle (`dropAnt`).
   - Jede Ameise läuft auf eigener Uhr (`a.t`). Die Kolonieuhr folgt der langsamsten. Die Arbeit pro Frame ist zeitbegrenzt (5 ms Desktop / 3 ms Handy). `effScale` zeigt die erreichte Raffung.
   - Bewegung nur durch freie Zellen (`passable`, kein Diagonal-Durchschlüpfen). Abgebissen werden nur freiliegende Körner (`pickDigCell`).
   - Felder auf ~1-mm-Raster:
-    - Grabpheromon D (τ 30 min), Spur T (τ ≈ 58 min)
+    - Grabpheromon D (τ 1000 s), Spur T (τ ≈ 58 min)
     - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
     - Alarm A
   - Aufgaben über altersabhängige Antwortschwellen (`chooseTask`, Reize in `colonyStimuli`): Brutpflege (jung), Bauen (mittel), Futtersuche (alt), Innendienst, Bestattung.
