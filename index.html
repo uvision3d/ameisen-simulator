@@ -1078,7 +1078,7 @@ const antFree = (x, y, z) => vin(x, y, z) && vox[x + y * VX + z * SXY] === 0 && 
 // ---------- crowding: the ~1-mm cells (pheromone grid) the ants' bodies take up ----------
 // a worker covers three cells along her heading (head, middle, gaster: 4 mm), the queen five (8.5 mm). One ant per cell is remembered,
 // so a newcomer can tell an oncoming, a following, a laden and a resting nestmate apart. Rebuilt every frame, kept up to date per step.
-const occN = new Uint8Array(PX * PY * PZ), occA = new Array(PX * PY * PZ).fill(null), occA2 = new Array(PX * PY * PZ).fill(null), OCC_W = [-1.4, 0, 1.4], OCC_Q = [-3, -1.5, 0, 1.5, 3];
+const occB = new Uint8Array(PX * PY * PZ), occN = new Uint8Array(PX * PY * PZ), occA = new Array(PX * PY * PZ).fill(null), occA2 = new Array(PX * PY * PZ).fill(null), OCC_W = [-1.4, 0, 1.4], OCC_Q = [-3, -1.5, 0, 1.5, 3];
 const STILL = new Set(['rest', 'groom', 'feed', 'feedQ', 'groomQ', 'help']); // standing in one place, can be climbed over
 const BLOCK = new Set(['guard', 'troph', 'allogroom', 'antenna']); // standing, but not climbed over: a guard stops whoever comes, a pair exchanging food or grooming
 const laden = a => !!(a.carry || a.load);
@@ -1100,17 +1100,17 @@ function occPut(a, on) {
   a.ocn = n;
 }
 const CROWD = {on: localStorage.getItem('ameisenfarm-crowd') !== '0'}; CROWD.spread = CROWD.on; // developer menu switch (costs ~15 % of the colony work in a crowded nest)
-// up to two ants per cell are remembered (occA, occA2); corpses and forgotten ones count as plain obstacles
-const occIn = (b, i) => { if (!b || b.dead || !b.ocn) return false; for (let m = 0; m < b.ocn; m++) if (b.oc[m] === i) return true; return false; };
+// up to two ants per cell are remembered (occA, occA2); a cell whose remembered ants moved on counts as a plain obstacle
+const occIn = (b, i) => { if (!b || (b.dead && !b.corpse) || !b.ocn) return false; for (let m = 0; m < b.ocn; m++) if (b.oc[m] === i) return true; return false; };
 function occAnt(i, not) { const b = occA[i]; if (b !== not && occIn(b, i)) return b; const c = occA2[i]; return c !== not && occIn(c, i) ? c : null; }
-function occRebuild() { // corpses lying about are obstacles too (not climbed over); one being carried is not
-  occN.fill(0);
+function occRebuild() { // corpses lying about count too (climbed over like resting ants); one being carried does not
+  occN.fill(0); occB.fill(0); for (const b of brood) if (!b.carried) occB[pIdx(b.x, b.y, b.z)] = 1; // the brood pile
   for (const a of ants) if (a.dead) a.corpse = true; for (const a of ants) if (!a.dead && a.load && a.load.ref && a.load.ref.dead) a.load.ref.corpse = false;
   for (const a of ants) { a.ocn = 0; occPut(a, true); }
 }
 // what the ants already in a cell mean for one that wants to step in: an oncoming or crossing ant blocks (1), a laden one or the queen
 // blocks an unladen ant more (she gives way: priority of laden ants, Dussutour et al. 2009, Atta; assumed for Lasius), a resting one can
-// be climbed over (0.5), a guard, a pair at work or a corpse blocks (1), one walking the same way is just followed (0.1; Lasius walks in
+// be climbed over (0.5, a corpse too), a guard or a pair at work blocks (1), one walking the same way is just followed (0.1; Lasius walks in
 // loose platoons, Dussutour et al. 2005). Counts go to _cOn (oncoming), _cBl (standing obstacles), _cSt (resting), _cFo (ahead, same way).
 // Each ant runs on her own clock: a walking nestmate whose clock is more than 1 s away from this ant's (time-lapse) is not really
 // there any more or yet, so she counts only weakly (0.2) and causes no jam; resting ones, standing ones and corpses always count.
@@ -1124,7 +1124,7 @@ function crowdCell(a, i, seen) {
   return crowdOne(a, b, c);
 }
 function crowdOne(a, b, c) {
-  if (STILL.has(b.state)) { _cSt += c; return 0.5 * c; }
+  if (b.dead || STILL.has(b.state)) { _cSt += c; return 0.5 * c; }
   if (BLOCK.has(b.state)) { _cBl += c; return c; }
   if (simNow < b.t - 1 || simNow > b.t + b.wait + 1) return 0.2 * c; // out of step in time-lapse
   if (a.h.x * b.h.x + a.h.y * b.h.y + a.h.z * b.h.z > 0.5) { _cFo += c; return 0.1 * c; }
@@ -1506,6 +1506,7 @@ function antMove1(a, o) {
     if (o.alarm) s -= 1.5 * Math.tanh(pGet(pherA, pherAt, pi, ANT.tauA) * 0.5); // run from the source of alarm
     if (o.alarmTo) s += (o.alarmW || 1.4) * Math.tanh((pGet(pherA, pherAt, pi, ANT.tauA) - aC) * 1.5); // go toward it
     _cOn = _cBl = _cSt = _cFo = 0;
+    if (CROWD.on && occB[pi] && !a.queen && a.task !== 'nurse' && !a.load) s -= 0.6; // workers other than nurses avoid walking over the brood pile (estimate); one bringing something (prey to the larvae) goes on
     if (CROWD.on) { // nestmates where body and head would be (one seen in both cells counts once)
       const hx = x + n[7], hy = y + n[8], hz = z + n[9], ph = vin(hx, hy, hz) ? pIdx(hx, hy, hz) : pi;
       if (occN[pi] || occN[ph]) { _cB = null; s -= cf * crowdCell(a, pi, null); if (ph !== pi) s -= cf * crowdCell(a, ph, _cB); }
@@ -1610,7 +1611,7 @@ function colonyStimuli() {
   COL.stim.nurse = Math.min(1, (hungryL + misplaced * 2 + 1) / (1 + nurses * 3) * (brood.length || COL.queen && !COL.queen.dead ? 1 : 0.2));
   COL.thirst = w.filter(a => a.wat < 0.4 * BIO.watMax).length / Math.max(1, w.length);
   if (w.length >= BIO.sexAt && (!COL.sexFrom || simNow - COL.sexFrom > 365 * DAY)) COL.sexFrom = simNow; // the yearly sexual brood
-  COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.max(1, Math.round(BIO.guardFrac * w.length)) - w.filter(a => a.task === 'guard').length : 0;
+  COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.min(3, Math.max(1, Math.round(BIO.guardFrac * w.length))) - w.filter(a => a.task === 'guard').length : 0;
   { // pupae go where it is clearly warmer (>= 1 °C, back below 0.5 °C): up under the lamp by day, deeper at night
     const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), dry = moisture < 12, by = COL.brood ? COL.brood.y : 0;
     const gU = cs.length ? nestTemp(Math.max(...cs)) - nestTemp(by) : 0, gD = cs.length ? nestTemp(Math.min(...cs)) - nestTemp(by) : 0;
@@ -2511,12 +2512,12 @@ function orientOnSurface(a) {
 const SBS = 4.5 * MM, SBX = Math.ceil(volSize.x / SBS) + 2, SBY = Math.ceil((volSize.y + 0.1) / SBS) + 2, SBZ = Math.ceil(volSize.z / SBS) + 2, _sb = new Int32Array(SBX * SBY * SBZ); let _sn = new Int32Array(256), _sk = new Int32Array(256);
 const _sA = new THREE.Vector3(), _sB = new THREE.Vector3(), _sD = new THREE.Vector3(), _sN = new THREE.Vector3(), _sT = new THREE.Vector3(), _sU = new THREE.Vector3();
 const _sL = [];
-const spR = a => (a.queen ? 1.3 : 0.55) * MM, spHalf = a => (a.queen ? 3.0 : 1.45) * MM, spH = a => (a.queen ? 2.4 : 1.0) * MM, spPrio = a => a.queen ? 4 : prio(a) ? 2 : 1;
+const spR = a => (a.queen ? 1.3 : 0.55) * MM, spHalf = a => (a.queen ? 3.0 : 1.45) * MM, spH = a => (a.queen ? 2.4 : 1.0) * MM, spPrio = a => a.dead ? 99 : a.queen ? 4 : prio(a) ? 2 : 1;
 const solidAt = p => isSolid(Math.floor((p.x + volSize.x / 2) / VOX), Math.floor((p.y - T) / VOX), Math.floor((p.z + volSize.z / 2) / VOX));
 function antsSpread(dt) {
   const L = _sL; L.length = 0;
   for (const a of ants) {
-    if (a.dead || !a.mesh) continue;
+    if ((a.dead && !a.corpse) || !a.mesh) continue; // a corpse lying about is climbed over
     if (!a.vo) { a.vo = new THREE.Vector3(); a.voA = new THREE.Vector3(); a.bp = new THREE.Vector3(); a.push = new THREE.Vector3(); a.hd = new THREE.Vector3(); a.upv = new THREE.Vector3(); }
     if (a.queen && queen3d && queen3d.base) a.bp.copy(queen3d.base); else a.bp.copy(a.mesh.position).sub(a.voA);
     a.hd.copy(a.look && a.look.lengthSq() > 1e-4 ? a.look : a.h).normalize(); a.upv.copy(a.qUp && a.qUp.lengthSq() > 1e-4 ? a.qUp : _sU.set(0, 1, 0)).normalize();
@@ -2562,10 +2563,11 @@ function spreadPair(a, b) {
   const n = _sN.copy(r0).addScaledVector(d1, s).addScaledVector(d2, -t), d = n.length(), rr = spR(a) + spR(b);
   if (d >= rr) return;
   const ov = rr - d; if (d > 1e-9) n.divideScalar(d); else n.crossVectors(a.hd, a.upv).normalize(); // from b to a
-  const sa = STILL.has(a.state), sb = STILL.has(b.state);
-  if (sb && !sa && !a.queen) { const l = spH(b) * Math.min(1, ov / (0.5 * rr)); if (l > a.lift) { a.lift = l; a.under = b; } return; } // walks over the resting one
-  if (sa && !sb && !b.queen) { const l = spH(a) * Math.min(1, ov / (0.5 * rr)); if (l > b.lift) { b.lift = l; b.under = a; } return; }
-  const pa = spPrio(a), pb = spPrio(b), wa = pb / (pa + pb);
+  const sa = a.dead || STILL.has(a.state), sb = b.dead || STILL.has(b.state);
+  if (a.dead && b.dead) return;
+  if (sb && !sa && !a.queen && !a.dead) { const l = spH(b) * Math.min(1, ov / (0.5 * rr)); if (l > a.lift) { a.lift = l; a.under = b; } return; } // walks over the resting one
+  if (sa && !sb && !b.queen && !b.dead) { const l = spH(a) * Math.min(1, ov / (0.5 * rr)); if (l > b.lift) { b.lift = l; b.under = a; } return; }
+  const pa = spPrio(a), pb = spPrio(b), wa = b.dead ? 1 : a.dead ? 0 : pb / (pa + pb); // a corpse never moves
   _sT.copy(n).addScaledVector(a.upv, -n.dot(a.upv)); if (_sT.lengthSq() > 1e-12) a.push.addScaledVector(_sT.normalize(), ov * wa); a.squeeze += ov * wa;
   _sT.copy(n).addScaledVector(b.upv, -n.dot(b.upv)); if (_sT.lengthSq() > 1e-12) b.push.addScaledVector(_sT.normalize(), -ov * (1 - wa)); b.squeeze += ov * (1 - wa);
 }
