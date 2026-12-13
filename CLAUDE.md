@@ -39,7 +39,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Kammern: `COL.chambers`, flach (Breite je nach Tiefe 9–14 mm, Höhe 5,8 mm, über die ganze Boxtiefe). Die erste ist die Brutkammer. Weitere entstehen als Nische neben dem Gang, wenn Platz fehlt, alle bisherigen ausgegraben sind und der Abstand ≥ 12 mm + 0,25·Tiefe ist.
     - Nestgröße: Ziel `nestTarget` = 1500 mm³ + 130·(Arbeiterinnen + Brut gewichtet)^0,8 (Toffin 2009/2010). `nestVolumeStep` zählt pro Aufruf eine z-Scheibe, nur Hohlraum mit Sand darüber. Der Grabreiz fällt bei erreichtem Ziel auf 0,03.
     - `digMoist()`: Bei trockenem oder nassem Sand wird kaum gegraben.
-    - Grabtempo ≈ 2–3 mm³ pro Ameise und Stunde bei jeder Auflösung (Toffin 2010, Monaenkova 2015). Ein Gang trägt ein Voxel hinaus. Danach ruht die Gräberin `DIG_REST` (= Voxelvolumen / 0,45-mm-Voxel) mal 30–60 s.
+    - Ein Gang trägt ein Voxel hinaus, danach ruht die Gräberin 30–60 s wie echte Ameisen. Auf Wunsch des Nutzers ohne künstliche Zusatzpause: Bei groben Voxeln (ein Voxel = mehrere echte Klümpchen) gräbt die Kolonie deshalb schneller als real (real ≈ 2–3 mm³ pro Ameise und Stunde; Toffin 2010, Monaenkova 2015).
     - Aushub nie näher als 8 mm an der Schachtmündung (sonst rollt er zurück).
     - Test-Hooks: `window.__digHook(a, cell, kind, f)`, `window.__placeHook(a, p)`, `window.__dropHook(a)`, `window.__evalHook(a, kind, f, confine)` (kind: surface/tunnel/bud/chamber/newChamber); `terrarium.crumN` zählt eingestürzte Voxel.
   - Kolonie-Monitor (`MON`, Entwicklermenü):
@@ -71,6 +71,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Ansicht zeigt nur frische oder verstärkte Signale (Werte unter 30 % der Sättigung ausgeblendet)
     - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
     - Alarm A
+  - Ruhen: Ameisen ohne Aufgabe ruhen nur im Nest; eine angetastete ruhende Ameise ruht weiter (zählt nicht als Kontakt), Partner bei Trophallaxis/Putzen werden nur für die Dauer des Austauschs geweckt. Ammen lecken bei Leerlauf öfter die Brut (p 0,5). Vergleich: in Ameisenkolonien ist zu jeder Zeit etwa die Hälfte der Arbeiterinnen inaktiv (Charbonneau & Dornhaus 2015).
   - Aufgaben über altersabhängige Antwortschwellen (`chooseTask`, Reize in `colonyStimuli`): Brutpflege (jung), Bauen (mittel), Futtersuche (alt), Innendienst, Bestattung.
   - Verhalten:
     - Graben mit Abtransport und Krater

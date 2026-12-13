@@ -1248,7 +1248,7 @@ function moveNest() { // stage 1 -> 2: the first chamber deep enough and dug out
 // voxel stands for several 0.1 mm³ pellets), so the rate is the same at every resolution: ~3 mm³ per ant and hour at
 // first, less as the nest deepens (L. niger 0.55 cm²/h in a 2 mm layer by 50 ants, Toffin et al. 2010; S. invicta
 // 0.5-3 mm³/h, Monaenkova et al. 2015; saturating curve, Rasse & Deneubourg 2001)
-const digTime = () => rnd(...ANT.dig), DIG_REST = (voxMM / 0.45) ** 3;
+const digTime = () => rnd(...ANT.dig);
 function addFood(type, p, mg) { const f = {type, x: p.x, y: p.y, z: p.z, mg, mesh: null}; food.push(f); return f; }
 const stepTime = (a, len) => len * VOX * 120 / ((a.queen ? 6 : a.load && a.load.kind === 'prey' ? 4 : a.carry || a.load ? ANT.speedLoaded : ANT.speed) * (outside(a.x, a.y, a.z) ? 1 : ANT.underground) * (a.state === 'alarm' ? 1.6 : 1));
 const CHAMBER = {rx: 7, ry: 2.9}; // chambers: flat, about 14 mm wide and ~6 mm high (L. niger galleries 5.5-5.9 mm high, Khuong et al. 2016)
@@ -1530,16 +1530,16 @@ function meet(a) { // antennation, trophallaxis, finding the dead
     recruit(a, b); recruit(b, a);
     if (a.spo || b.spo) { const sa = a.spo, sb = b.spo; a.spo += 0.01 * sb - 0.01 * sa; b.spo += 0.01 * sa - 0.01 * sb; } // a brief touch passes on few spores: most nestmates get only low doses (Stroeymeyt et al. 2018)
     for (const [g, c] of [[a, b], [b, a]]) if (c.spo > 0.2 && !g.queen && !g.load && !g.carry) { // a nestmate smells of spores: she is groomed (allogrooming, Ugelvig & Cremer 2007)
-      const rm = c.spo * 0.35; c.spo -= rm; g.spo += 0.03 * rm; g.state = c.state = 'allogroom'; const dur = rnd(30, 120); c.wait = Math.max(c.wait, dur); g.wait = dur; return dur; // the groomer picks up a small dose
+      const rm = c.spo * 0.35; c.spo -= rm; g.spo += 0.03 * rm; g.state = c.state = 'allogroom'; const dur = rnd(30, 120); c.wait = dur; g.wait = dur; return dur; // the groomer picks up a small dose
     }
-    for (const [g, c] of [[a, b], [b, a]]) if (g.wcrop > 0.02 && c.wat < 0.5 * BIO.watMax && !c.wcrop) { const mg = Math.min(g.wcrop * 0.5, (BIO.watMax - c.wat) / BIO.watMg); g.wcrop -= mg; c.wcrop += mg; a.state = b.state = 'troph'; const dur = rnd(10, 30); c.wait = Math.max(c.wait, dur); return dur; } // water from the crop
+    for (const [g, c] of [[a, b], [b, a]]) if (g.wcrop > 0.02 && c.wat < 0.5 * BIO.watMax && !c.wcrop) { const mg = Math.min(g.wcrop * 0.5, (BIO.watMax - c.wat) / BIO.watMg); g.wcrop -= mg; c.wcrop += mg; a.state = b.state = 'troph'; const dur = rnd(10, 30); c.wait = dur; return dur; } // water from the crop
     const need = c => (c.queen ? BIO.queenResMax : BIO.resMax) - c.res - c.crop * BIO.mgDays; // what she still has in her crop counts: a sated ant refuses
     const donor = a.crop > 0.03 && need(b) > 4 ? a : b.crop > 0.03 && need(a) > 4 ? b : null;
     if (donor) { // mouth-to-mouth feeding from the social stomach
       const rec = donor === a ? b : a, mg = Math.min(donor.crop * 0.5, need(rec) / BIO.mgDays, BIO.crop - rec.crop), dur = rnd(20, 60);
       if (mg > 0.005) { donor.crop -= mg; rec.crop += mg; a.state = b.state = 'troph'; b.wait = dur; return dur; }
     }
-    const dur = rnd(0.5, 1.5); a.state = b.state = 'antenna'; b.wait = Math.max(b.wait, dur); return dur;
+    const dur = rnd(0.5, 1.5); a.state = 'antenna'; if (b.state !== 'rest') { b.state = 'antenna'; b.wait = Math.max(b.wait, dur); } return dur; // a resting nestmate is touched but keeps resting
   }
   a.nextMeet = simNow + 2; return 0;
 }
@@ -1579,7 +1579,7 @@ function actWorker(a) {
       if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
-    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig') { a.state = 'rest'; return rnd(30, 60) * DIG_REST; } return 0.2;
+    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig') { a.state = 'rest'; return rnd(30, 60); } return 0.2; // a short rest after each load as in real diggers; with coarse voxels the nest grows faster than in reality (user's choice: no artificial rest)
     case 'drink': { const f = a.target; if (f && f.mg > 0) {
       if (f.type === 'water') { const mg = Math.min(BIO.crop - a.wcrop, f.mg); a.wcrop += mg; f.mg -= mg; foundFood(a, f); }
       else if (f.type === 'fruit') { const j = Math.min(1, f.wmg / 85), mg = Math.min(BIO.crop - a.crop, f.mg, 0.03 * j), w = Math.min(BIO.crop - a.wcrop, f.wmg); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop += w; f.wmg -= w; foundFood(a, f); } // juice: 10-12 % sugar, ~0.03 mg in a 0.3 mg load; a dried piece gives little
@@ -1642,7 +1642,7 @@ function actWorker(a) {
     a.load = {kind: 'refuse', ref: f, mg: f.mg}; f.carried = a; dropClaim(a); a.task = 'undertake'; a.exit = null; a.state = 'go'; if (f.patho) a.spo += 0.6; return 2;
   }
   if (Math.random() < ANT.pGroom * 0.05 + (a.spo > 0.1 ? 0.3 : 0)) { a.state = 'groom'; return rnd(...ANT.groom); }
-  if (a.task === 'idle' && Math.random() < 0.1) { a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
+  if (a.task === 'idle' && (under || !COL.brood) && Math.random() < 0.1) { a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
   if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage') chooseTask(a);
   // a full crop: share it out in the nest
   if ((a.crop > 0.05 || a.task === 'forage' && a.wcrop > 0.05 && a.fromFood) && !a.load && (a.task === 'forage' || a.task === 'nurse')) { // water carriers too: they bring it home and hand it out
@@ -1736,7 +1736,7 @@ function actWorker(a) {
           return rnd(20, 60); } // around her 8.5 mm body
         if (Math.random() < 0.3 && ants.filter(b => b.retinue > simNow && !b.dead).length < Math.min(5, 2 + Math.floor(living().length / 15))) { a.retinue = simNow + rnd(600, 1800); return 0.5; }
       }
-      if (Math.random() < 0.3) { a.state = 'groom'; return rnd(10, 40); } // licking the brood clean
+      if (Math.random() < 0.5) { a.state = 'groom'; return rnd(10, 40); } // licking the brood clean
       a.state = 'rest'; return rnd(20, 120);
     }
     case 'dig': {
