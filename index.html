@@ -101,7 +101,7 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <button data-tool="ant" aria-pressed="false" title="Ameise hinzufügen"><svg viewBox="0 0 24 24"><ellipse cx="9" cy="14" rx="3" ry="2.2"/><circle cx="13.5" cy="12" r="1.6"/><circle cx="16.5" cy="10.5" r="1.5"/><path d="M7 16.5l-1.5 2M10 16.5l.5 2.5M12.5 13.8l1 2.5"/><path d="M19 3v5M16.5 5.5h5"/></svg><span>+ Ameise</span></button>
     <button data-tool="food" aria-pressed="false" title="Futter hinlegen"><svg viewBox="0 0 24 24"><path d="M12 3c-3 4.5-5 7.5-5 10a5 5 0 0 0 10 0c0-2.5-2-5.5-5-10z"/><path d="M10 14a2 2 0 0 0 2 2"/></svg><span>Futter</span></button>
   </div>
-  <label class="tilt" id="foodpick" hidden>Futter <select id="foodkind"><option value="honey">Honigwasser</option><option value="fly">Fruchtfliege</option><option value="cricket">Grillenstück</option><option value="apple">Apfelstück</option><option value="water">Wassertropfen</option></select></label>
+  <label class="tilt" id="foodpick" hidden>Futter <select id="foodkind"><option value="honey">Honigwasser</option><option value="fly">Fruchtfliege</option><option value="cricket">Grillenstück</option><option value="apple">Apfelstück</option><option value="water">Wassertropfen</option><option value="aphids">Blattläuse (Zweig)</option></select></label>
   <label class="tilt">Zeit <select id="speed"><option value="1" selected>1× (echt)</option><option value="5">5×</option><option value="20">20×</option><option value="100">100×</option><option value="1000">1000×</option><option value="10000">10000×</option></select></label>
   <label class="tilt">Kippen <input type="range" id="tilt" min="-70" max="70" value="0" step="1"><output id="tiltv">0°</output></label>
   <div class="seg">
@@ -1090,7 +1090,10 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const DAY = 86400, HOUR = 3600;
 const BIO = {egg: 14, larva: 21, pupa: 16, larvaProtein: 1.0, larvaStarve: 12, resMax: 14, queenResMax: 60, mgDays: 30,
   crop: 0.3, digest: 0.3, queenRate: 2, eggEnergy: 0.3, eggProt: 0.01, queenProt0: 0.4, necro: HOUR, sense: 3, piece: 0.2, feedLarva: 0.05,
-  watMax: 3, watMg: 10, watOut: 1.5, watIn: 0.15, watDry: 1.0, sporeTau: 24 * HOUR, penetrate: 0.03, incub: [2, 4], sporulate: [4, 6], germ: 12 * HOUR};
+  watMax: 3, watMg: 10, watOut: 1.5, watIn: 0.15, watDry: 1.0, sporeTau: 24 * HOUR, penetrate: 0.03, incub: [2, 4], sporulate: [4, 6], germ: 12 * HOUR,
+  guardFrac: 0.03, // ~3 % of the workers guard the entrance (model assumption; guards are few in Lasius)
+  aphidSug: 0.004, aphidMax: 80, aphidLife: [6, 10], // sugar per aphid and hour in mg (honeydew ~0.1 µl/h at 10-20 % sugar; estimate); a cut twig keeps them ~1 week
+  sexAt: 400, sexFrac: 0.25, gyneProt: 6, maleProt: 2, sexLarva: 30, sexPupa: 20}; // sexuals only in a big colony (real: thousands of workers, year 3-4; lowered for the model)
 // worker lifespan: Weibull, shape 1.5, scale 400 days (the risk of dying rises with age); sampled given she has already lived to `age`
 const wLife = age => 400 * ((age / 400) ** 1.5 - Math.log(1 - Math.random())) ** (1 / 1.5);
 // eggs per day: the queen lays more as the colony grows (founding queens a few a day, up to ~30 in a large colony), each egg needs protein
@@ -1136,12 +1139,34 @@ function spawnAnt(p) { // a worker at the given spot, or on the surface next to 
 function pickNear(c, r) { const s = surfaceCells(c.x, c.z, r); return s.length ? s[(Math.random() * s.length) | 0] : c; }
 // the colony always starts on the surface next to the entrance, as when it is moved into a new formicarium:
 // the queen looks for a chamber, the workers carry the brood after her
+const alates = []; // winged sexuals: not workers, they wait in the nest, are fed by the workers and leave on a warm, humid afternoon
+function alatesTick(dt) {
+  if (!alates.length) return;
+  const d = dt / DAY, h = new Date(clockStart + simNow * 1000).getHours();
+  if (!COL.flightDay || simNow > COL.flightDay + DAY) { COL.flightDay = 0; if (h >= 14 && h < 18 && moisture >= 25 && Math.random() < 0.3 * d * 24 / 4) COL.flightDay = simNow; } // swarming after rain in the afternoon (July/August outdoors)
+  for (const x of alates.slice()) {
+    if (x.fly) { x.fly += dt; if (x.fly > 600) { alates.splice(alates.indexOf(x), 1); if (x.mesh) terr.remove(x.mesh); COL.flown = (COL.flown || 0) + 1; } continue; } // gone into the air
+    x.res -= d; // fed by workers by trophallaxis from their crops (abstract: from any crop in the nest)
+    if (x.res < 8) { const g = ants.find(a => !a.dead && !a.queen && a.crop > 0.05 && !outside(a.x, a.y, a.z)); if (g) { const mg = Math.min(g.crop * 0.5, 0.1); g.crop -= mg; x.res += mg * BIO.mgDays; } }
+    if (x.res <= 0) { alates.splice(alates.indexOf(x), 1); if (x.mesh) terr.remove(x.mesh); continue; }
+    if (COL.flightDay && simNow - x.born > 3 * DAY) { x.fly = 1e-3; const s = COL.site || entrance; x.x = s.x; x.z = s.z; x.y = VYS + 1; } // they come up the shaft and take off
+  }
+}
+function alatesDraw() {
+  for (const x of alates) {
+    if (!x.mesh) { const g = new THREE.Group(), body = new THREE.Mesh(x.sex === 'gyne' ? G.queen : G.ant, x.sex === 'gyne' ? queenMat : maleMat); g.add(body); const L = x.sex === 'gyne' ? 9 : 4.5;
+      for (const sd of [1, -1]) { const w = new THREE.Mesh(G.wing, wingMat); w.scale.set(L * MM, 0.35 * L * MM, 1); w.rotation.set(-Math.PI / 2, sd > 0 ? -0.25 : Math.PI + 0.25, 0); w.position.y = (x.sex === 'gyne' ? 1.2 : 0.6) * MM; g.add(w); }
+      g.rotation.y = Math.random() * 6.28; x.mesh = g; terr.add(g); }
+    gpos(x, x.mesh.position); if (x.fly) { x.mesh.position.y += x.fly * 0.00012; x.mesh.rotation.y += 0.05; }
+  }
+}
 const START_WORKERS = 100; // the colony is put in with 100 workers and brood
 function resetAnts() {
   clockStart = Date.now(); simNow = antClock = 0; catchUp = null; $('#catchup').hidden = true;
   for (const l of [ants, brood, food]) for (const o of l) if (o.mesh) { terr.remove(o.mesh); }
   for (const f of food) if (f.body) removeBody(f.body);
-  ants.length = brood.length = food.length = 0;
+  for (const x of alates) if (x.mesh) terr.remove(x.mesh);
+  ants.length = brood.length = food.length = alates.length = 0;
   for (const f of [pherD, pherT, pherA, pherS, pherM]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
   Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; monReset();
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(10 / voxMM));
@@ -1219,10 +1244,17 @@ function broodZones() {
   if (COL.stage < 2) return; // in the first shelter there is no room to sort
   const ch = chamberAt(b.x, b.y + 1, b.z) || COL.chambers[0], side = ch && b.x > ch.x ? -1 : 1;
   const L = floorNear({x: b.x + side * 5.5 / voxMM, y: b.y, z: b.z}, 2.5); if (L && mmDist(L, b) > 3) COL.zones.larva = L;
-  const other = COL.chambers.filter(c => c !== ch && c.dug && (VYS - c.y) * voxMM >= 8).sort((p, q) => q.y - p.y)[0]; // pupae: the next chamber, upper ones first
-  const P = other ? floorNear({x: other.x, y: other.y - CHAMBER.ry / voxMM + 1, z: VZ - 2}, 4) : floorNear({x: b.x - side * 6 / voxMM, y: b.y, z: b.z}, 3);
+  // brood is moved after warmth and moisture (Lasius niger: up into the warm upper chambers by day, down at night and when the
+  // top dries out; Hölldobler & Wilson 1990, Seifert 2018): pupae want it warmest, larvae follow only when it gets dry
+  const others = COL.chambers.filter(c => c !== ch && c.dug && (VYS - c.y) * voxMM >= 8).sort((p, q) => q.y - p.y), dry = moisture < 12;
+  const floorOf = c => floorNear({x: c.x, y: c.y - CHAMBER.ry / voxMM + 1, z: VZ - 2}, 4);
+  const pc = dry || !COL.warm ? others[others.length - 1] : others[0];
+  const P = pc && (dry || !COL.warm ? pc.y < b.y : pc.y > b.y || !COL.warm) ? floorOf(pc) : floorNear({x: b.x - side * 6 / voxMM, y: b.y, z: b.z}, 3);
   if (P && mmDist(P, b) > 4) COL.zones.pupa = P;
+  if (dry && others.length) { const deep = others[others.length - 1]; if (deep.y < b.y) { const D = floorOf(deep); if (D) COL.zones.larva = D; } } // dry top: larvae go deeper too
 }
+const nestTemp = y => 23 + 4 * (daylight(simNow) - 0.4) * Math.exp(-Math.max(0, VYS - y) * voxMM / 25); // °C: room 23 °C, light warms the top by day (estimate)
+const larvaNeed = b => b.sex === 'gyne' ? BIO.gyneProt : b.sex === 'male' ? BIO.maleProt : BIO.larvaProtein, pupaDays = b => b.sex ? BIO.sexPupa : BIO.pupa;
 const zoneOf = b => (COL.zones && COL.zones[b.kind === 'larva' && b.fed < 0.1 ? 'egg' : b.kind]) || COL.brood; // young larvae stay in the egg pile
 // a pile grows with its pieces: tolerated distance from the anchor, mm (eggs packed tight, larvae and pupae need room)
 const zoneTol = b => { const n = COL.zoneN ? COL.zoneN[b.kind] || 1 : 1; return b.kind === 'egg' ? 1.5 + 0.4 * Math.sqrt(n) : 2 + 0.8 * Math.sqrt(n); };
@@ -1460,6 +1492,7 @@ function goHome(a, o) {
 // task allocation: response thresholds that shift with age (young: brood care, middle: building, old: foraging)
 function chooseTask(a) {
   const s = COL.stim, day = daylight(simNow), age = a.age + (simNow - a.born) / DAY;
+  if (COL.guardNeed > 0 && age > 15 && age < 90 && Math.random() < 0.5) { COL.guardNeed--; a.task = 'guard'; a.taskSince = simNow; a.state = 'go'; dropClaim(a); a.retinue = 0; return; }
   const th = {nurse: age < 25 ? 0.15 : 0.6, dig: (age > 12 && age < 90 ? 0.25 : 0.55) * (a.dk || 1), forage: age > 40 ? 0.15 : 0.75};
   const w = {nurse: s.nurse, dig: s.dig, forage: s.forage * (0.75 + 0.25 * day)}, p = {idle: 0.35 + 0.15 * (1 - day)};
   for (const k in w) p[k] = w[k] * w[k] / (w[k] * w[k] + th[k] * th[k]);
@@ -1487,13 +1520,14 @@ function chamberDug(c) { // free share of a chamber's cross-section below the su
 }
 function colonyStimuli() {
   const L = living(), w = L.filter(a => !a.queen), larvae = brood.filter(b => b.kind === 'larva');
-  if (COL.brood && (!COL.zones || COL.chambers.length !== COL.zonesN)) { broodZones(); COL.zonesN = COL.chambers.length; }
   COL.zoneN = {egg: 0, larva: 0, pupa: 0}; for (const b of brood) COL.zoneN[b.kind]++;
   const hungryL = larvae.filter(b => simNow - (b.lastProt || 0) > DAY).length, misplaced = COL.brood ? brood.filter(b => mmDist(b, zoneOf(b)) > zoneTol(b) + 1).length : brood.length;
   const avgRes = w.reduce((s, a) => s + a.res, 0) / Math.max(1, w.length), store = food.filter(f => f.type === 'protein' && f.inside && !f.mouldy).reduce((s, f) => s + f.mg, 0);
   const nurses = w.filter(a => a.task === 'nurse').length;
   COL.stim.nurse = Math.min(1, (hungryL + misplaced * 2 + 1) / (1 + nurses * 3) * (brood.length || COL.queen && !COL.queen.dead ? 1 : 0.2));
   COL.thirst = w.filter(a => a.wat < 0.4 * BIO.watMax).length / Math.max(1, w.length);
+  COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.max(1, Math.round(BIO.guardFrac * w.length)) - w.filter(a => a.task === 'guard').length : 0;
+  { const warm = daylight(simNow) > (COL.warm ? 0.3 : 0.55), dry = moisture < 12; COL.warm = warm; const key = COL.chambers.length + (warm ? 'w' : 'k') + (dry ? 'd' : ''); if (COL.brood && key !== COL.zoneKey) { COL.zoneKey = key; broodZones(); } }
   COL.stim.forage = Math.min(1, Math.max(0, 1 - avgRes / BIO.resMax) * 1.6 + COL.thirst * 0.8 + (hungryL && store < 0.1 ? 0.4 : 0) + (COL.queen && COL.queen.res < 20 ? 0.3 : 0));
   // nest size follows the colony (Tschinkel 2004; Rasse & Deneubourg 2001; Toffin et al. 2010: 50 L. niger stop at
   // ~16 cm² in a thin arena): digging fades once the nest offers its target volume, and picks up again as the colony grows
@@ -1525,7 +1559,7 @@ function meet(a) { // antennation, trophallaxis, finding the dead
       }
       continue;
     }
-    if (b.state !== 'go' && b.state !== 'rest') continue;
+    if (b.state !== 'go' && b.state !== 'rest' && b.state !== 'guard') continue;
     a.nextMeet = b.nextMeet = simNow + rnd(15, 40);
     recruit(a, b); recruit(b, a);
     if (a.spo || b.spo) { const sa = a.spo, sb = b.spo; a.spo += 0.01 * sb - 0.01 * sa; b.spo += 0.01 * sa - 0.01 * sb; } // a brief touch passes on few spores: most nestmates get only low doses (Stroeymeyt et al. 2018)
@@ -1535,11 +1569,16 @@ function meet(a) { // antennation, trophallaxis, finding the dead
     for (const [g, c] of [[a, b], [b, a]]) if (g.wcrop > 0.02 && c.wat < 0.5 * BIO.watMax && !c.wcrop) { const mg = Math.min(g.wcrop * 0.5, (BIO.watMax - c.wat) / BIO.watMg); g.wcrop -= mg; c.wcrop += mg; a.state = b.state = 'troph'; const dur = rnd(10, 30); c.wait = dur; return dur; } // water from the crop
     const need = c => (c.queen ? BIO.queenResMax : BIO.resMax) - c.res - c.crop * BIO.mgDays; // what she still has in her crop counts: a sated ant refuses
     const donor = a.crop > 0.03 && need(b) > 4 ? a : b.crop > 0.03 && need(a) > 4 ? b : null;
+    if (!donor && !outside(a.x, a.y, a.z)) { // storage: a forager unloads into young workers in the nest even when nobody is hungry; their crops are the colony's sugar store (social stomach)
+      const st = c => (c.task === 'idle' || c.task === 'nurse') && !c.queen && c.crop < 0.8 * BIO.crop && c.age + (simNow - c.born) / DAY < 80;
+      const [g, c] = a.task === 'forage' && a.crop > 0.1 && st(b) ? [a, b] : b.task === 'forage' && b.crop > 0.1 && st(a) ? [b, a] : [null, null];
+      if (g) { const mg = Math.min(g.crop * 0.5, BIO.crop - c.crop); g.crop -= mg; c.crop += mg; a.state = b.state = 'troph'; const dur = rnd(20, 60); c.wait = dur; return dur; }
+    }
     if (donor) { // mouth-to-mouth feeding from the social stomach
       const rec = donor === a ? b : a, mg = Math.min(donor.crop * 0.5, need(rec) / BIO.mgDays, BIO.crop - rec.crop), dur = rnd(20, 60);
       if (mg > 0.005) { donor.crop -= mg; rec.crop += mg; a.state = b.state = 'troph'; b.wait = dur; return dur; }
     }
-    const dur = rnd(0.5, 1.5); a.state = 'antenna'; if (b.state !== 'rest') { b.state = 'antenna'; b.wait = Math.max(b.wait, dur); } return dur; // a resting nestmate is touched but keeps resting
+    const dur = rnd(0.5, 1.5); a.state = 'antenna'; if (b.state !== 'rest' && b.state !== 'guard') { b.state = 'antenna'; b.wait = Math.max(b.wait, dur); } return dur; // a resting nestmate is touched but keeps resting
   }
   a.nextMeet = simNow + 2; return 0;
 }
@@ -1565,7 +1604,7 @@ function actQueen(a) {
     a.nextEgg = simNow + DAY / eggRate(w) * rnd(0.5, 1.5);
     // she lays when she is well fed, has protein for the yolk (~0.07 mg an egg) and the brood is not more than the workers can tend
     const lowP = (a.prot || 0) < BIO.eggProt; // without protein she still lays a few eggs from her fat body (~0.5 a day; Hölldobler & Wilson 1990, keeper practice)
-    if (a.res > 0.3 * BIO.queenResMax && (!lowP || simNow > (a.lowEgg || 0)) && brood.length < Math.max(20, 2 * w)) { const p = freeSpotNear(a, true); if (p) { brood.push({kind: 'egg', ...p, stage: simNow, fed: 0, lastFed: simNow, carried: null, mesh: null}); COL.eggsLaid++; if (lowP) a.lowEgg = simNow + 2 * DAY; else a.prot -= BIO.eggProt; a.res -= BIO.eggEnergy; } }
+    if (a.res > 0.3 * BIO.queenResMax && (!lowP || simNow > (a.lowEgg || 0)) && brood.length < Math.max(20, 2 * w)) { const p = freeSpotNear(a, true); if (p) { brood.push({kind: 'egg', ...p, stage: simNow, fed: 0, lastFed: simNow, carried: null, mesh: null, sex: w >= BIO.sexAt && (a.prot || 0) > 0.2 && Math.random() < BIO.sexFrac ? (Math.random() < 0.5 ? 'gyne' : 'male') : null}); COL.eggsLaid++; /* a big, well-fed colony rears sexuals (males from unfertilised eggs, young queens from well-fed larvae) */ if (lowP) a.lowEgg = simNow + 2 * DAY; else a.prot -= BIO.eggProt; a.res -= BIO.eggEnergy; } }
   }
   if (mmDist(a, COL.brood) > 3) return antMove(a, {field: i => pherB[i], to: COL.brood, toW: 1.5});
   if (Math.random() < 0.2) return antMove(a, {to: COL.brood, toW: 1, noise: 2});
@@ -1579,7 +1618,7 @@ function actWorker(a) {
       if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
-    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig') { a.state = 'rest'; return rnd(30, 60); } return 0.2; // a short rest after each load as in real diggers; with coarse voxels the nest grows faster than in reality (user's choice: no artificial rest)
+    case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig') { a.state = Math.random() < 0.3 ? 'groom' : 'rest'; return rnd(5, 20); } return 0.2; // a brief pause or grooming after each load; no artificial rest (user's choice), so with coarse voxels the nest grows faster than in reality
     case 'drink': { const f = a.target; if (f && f.mg > 0) {
       if (f.type === 'water') { const mg = Math.min(BIO.crop - a.wcrop, f.mg); a.wcrop += mg; f.mg -= mg; foundFood(a, f); }
       else if (f.type === 'fruit') { const j = Math.min(1, f.wmg / 85), mg = Math.min(BIO.crop - a.crop, f.mg, 0.03 * j), w = Math.min(BIO.crop - a.wcrop, f.wmg); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop += w; f.wmg -= w; foundFood(a, f); } // juice: 10-12 % sugar, ~0.03 mg in a 0.3 mg load; a dried piece gives little
@@ -1599,7 +1638,7 @@ function actWorker(a) {
     case 'feedQ': { const q = COL.queen, mg = Math.max(0, Math.min(a.crop, (BIO.queenResMax - q.res) / BIO.mgDays - q.crop)); /* what is already in her crop counts */ a.crop -= mg; q.crop += mg; a.state = 'go'; return 0.5; }
     case 'pickBrood': { const b = a.target; if (b && !b.carried && brood.includes(b) && cheb(a, b) <= 2) { b.carried = a; a.load = {kind: 'brood', ref: b}; } if (b) b.claimed = null; a.claim = null; a.state = 'go'; return 0.3; }
     case 'putBrood': { const b = a.load && a.load.ref, p = b && COL.brood && !(a.infAt && simNow > a.dieAt - DAY) ? broodSpot(a, b) : freeSpotNear(a, true); if (b && p) { Object.assign(b, p); b.carried = null; a.load = null; } a.state = 'go'; return 0.3; }
-    case 'help': { const b = a.target; if (b && brood.includes(b) && b.kind === 'pupa' && simNow - b.stage >= BIO.pupa * DAY) eclose(b); a.state = 'go'; return 0.3; }
+    case 'help': { const b = a.target; if (b && brood.includes(b) && b.kind === 'pupa' && simNow - b.stage >= pupaDays(b) * DAY) eclose(b); a.state = 'go'; return 0.3; }
     case 'dropLoad': { const L = a.load; a.load = null;
       if (L && L.kind === 'dead') { const p = freeSpotNear(a, true) || a; Object.assign(L.ref, p); }
       else if (L && L.kind === 'protein') { const p = freeSpotNear(a, true) || a; const old = food.find(f => f.inside === !outside(p.x, p.y, p.z) && f.type === 'protein' && !f.whole && !f.mouldy && !f.refuse && !f.carried && (f.inAge || 0) < 6 * HOUR && mmDist(f, p) < 2); if (old) old.mg += L.mg; else Object.assign(addFood('protein', p, L.mg), {inside: !outside(p.x, p.y, p.z)}); }
@@ -1627,7 +1666,8 @@ function actWorker(a) {
       return antMove(a, A > 3 ? {alarmTo: true, alarmW: 0.5, noise: 3} : {alarmTo: true, noise: 1.8}); // aggressive alarm (Wilson & Regnier 1971): low attracts, high: excited circling at the spot, no flight
     }
     case 'groom': a.spo *= 0.7; a.state = 'go'; break; // self-grooming takes off half the spores
-    case 'rest': case 'groomQ': case 'antenna': case 'troph': case 'allogroom': a.state = 'go'; break;
+    case 'rest': case 'groomQ': case 'antenna': case 'troph': case 'allogroom': case 'guard': case 'guardA': a.state = 'go'; break;
+    case 'milk': { const f = a.target; if (f && food.includes(f) && f.mg > 0) { const mg = Math.min(BIO.crop - a.crop, f.mg, 0.06); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop = Math.min(BIO.crop, a.wcrop + mg); foundFood(a, f); a.fromFood = true; } a.state = 'go'; return 0.3; } // honeydew: drops taken straight from the aphids' anus
   }
   if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA) > 0.3 && a.task !== 'undertake' && !a.queen && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + rnd(60, 180); return 0.1; }
   if (a.infAt && simNow > a.dieAt - DAY && !a.carry) { // in her last day a sick worker leaves the nest and dies away from it (shown in Temnothorax, Heinze & Walter 2010, and Formica, Bos et al. 2012; for Lasius a transfer)
@@ -1643,7 +1683,7 @@ function actWorker(a) {
   }
   if (Math.random() < ANT.pGroom * 0.05 + (a.spo > 0.1 ? 0.3 : 0)) { a.state = 'groom'; return rnd(...ANT.groom); }
   if (a.task === 'idle' && (under || !COL.brood) && Math.random() < 0.1) { a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
-  if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage') chooseTask(a);
+  if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage' && a.task !== 'tend') chooseTask(a);
   // a full crop: share it out in the nest
   if ((a.crop > 0.05 || a.task === 'forage' && a.wcrop > 0.05 && a.fromFood) && !a.load && (a.task === 'forage' || a.task === 'nurse')) { // water carriers too: they bring it home and hand it out
     if (a.crop > 0.05 && under && COL.settled && mmDist(a, COL.brood) < 4 && COL.queen && !COL.queen.dead && COL.queen.res + COL.queen.crop * BIO.mgDays < BIO.queenResMax * 0.8) {
@@ -1678,6 +1718,7 @@ function actWorker(a) {
       let near = null, nd = 1e9; const thirsty = a.wat < 0.4 * BIO.watMax || COL.thirst > 0.5; // food within reach of the antennae
       for (const f of food) if (!f.inside && !f.carried && !f.refuse && !f.mouldy && f.mg > 0.01) { const d = mmDist(f, a) - (f.r || 0) + (thirsty && f.type === 'protein' ? 3 : 0); if (d < nd) { nd = d; near = f; } } // distance to its edge; a thirsty ant prefers liquid food
       // honey is drunk; a small whole insect (a fruit fly, <= 2 mg) is carried home in one piece, larger prey is cut up
+      if (near && nd < 1.6 && near.type === 'honeydew') { if (ants.filter(b => b.tendF === near && !b.dead).length < Math.max(1, near.n / 8) && Math.random() < 0.5) { a.task = 'tend'; a.tendF = near; a.tendUntil = simNow + rnd(2, 6) * HOUR; a.taskSince = simNow; } a.target = near; a.state = 'milk'; return rnd(30, 90); }
       if (near && nd < 1.6) { a.target = near; a.state = near.type === 'sugar' || near.type === 'water' || near.type === 'fruit' ? 'drink' : near.whole && near.mg <= 2 ? 'grab' : 'cut'; return near.type === 'sugar' || near.type === 'water' || near.type === 'fruit' ? rnd(30, 90) : a.state === 'grab' ? rnd(10, 30) : rnd(20, 60); }
       if (near && nd < BIO.sense) return antMove(a, {to: near, toW: 3});
       const ci = pIdx(a.x, a.y, a.z), useT = simNow > (a.ignoreT || 0) && simNow > (a.offT || 0), T = useT ? tGet(ci) : 0, fH = useT ? fGet(ci) : 1e9;
@@ -1716,7 +1757,7 @@ function actWorker(a) {
         if (mmDist(a, stray) < 8 || !under) return antMove(a, {to: stray, toW: 2.5});
         return antMove(a, {field: i => pherH[i], up: 0.6, to: a.home, toW: 0.4}); }
       if (mmDist(a, COL.brood) > 9 || COL.stage < 2 && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3, to: COL.brood, toW: 0.3}); // the brood area: all three piles
-      const ready = brood.find(b => b.kind === 'pupa' && simNow - b.stage >= BIO.pupa * DAY);
+      const ready = brood.find(b => b.kind === 'pupa' && simNow - b.stage >= pupaDays(b) * DAY);
       if (ready) { if (cheb(a, ready) <= 2) { a.target = ready; a.state = 'help'; return rnd(60, 300); } return antMove(a, {to: ready, toW: 2}); }
       const hungry = brood.filter(b => b.kind === 'larva' && (simNow - b.lastFed > 6 * HOUR || simNow - (b.lastProt || 0) > 6 * HOUR && food.some(f => f.type === 'protein' && f.inside && !f.mouldy && f.mg > 0.01 && mmDist(f, a) < 6))).sort((p, q) => p.lastFed - q.lastFed)[0];
       const fresh = f => f.type === 'protein' && f.inside && !f.mouldy && !f.carried && f.mg > 0.01;
@@ -1794,6 +1835,19 @@ function actWorker(a) {
       }
       return goHome(a, {toW: 1.3, dig: true});
     }
+    case 'guard': { // a few workers wait just inside the entrance, touch every ant coming in (nestmate check by its odour) and are the first to meet an alarm
+      if (!under) return goHome(a);
+      const h = pherH[pIdx(a.x, a.y, a.z)], hm = h < 1e8 ? h * PSZ * voxMM : 1e9;
+      if (hm > 4) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1});
+      a.state = 'guard'; return rnd(30, 120);
+    }
+    case 'tend': { // aphid herder: stays with the aphids, milks honeydew drop by drop and guards them (Lasius niger tends aphids; Stadler & Dixon 2005)
+      const f = a.tendF;
+      if (!f || !food.includes(f) || simNow > a.tendUntil || a.crop >= 0.9 * BIO.crop) { a.task = 'forage'; a.tendF = null; a.taskSince = simNow; return 0.5; } // full or relieved: home as a forager, the crop goes in
+      if (mmDist(a, f) - f.r > 1.5) return under ? antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4}) : antMove(a, {to: f, toW: 2.5});
+      if (f.mg > 0.005) { a.target = f; a.state = 'milk'; return rnd(30, 90); }
+      a.state = Math.random() < 0.3 ? 'groom' : 'guardA'; return rnd(20, 90);
+    }
     default: // idle: short patrols inside the nest, close to the brood
       if (!under) return goHome(a, {toW: 1.5});
       if (COL.brood && mmDist(a, COL.brood) > 15) return antMove(a, {field: i => pherB[i]});
@@ -1817,7 +1871,7 @@ function dropAnt(p) {
 }
 // food put in by the keeper: a drop of honey water (sugar, 5 mg) or a fruit fly / small cricket piece (protein, 1-3 mg),
 // on the first open cell in front of the tapped spot that has ground under it, or on the surface above it
-const FOOD_KIND = {honey: ['sugar', 8], fly: ['protein', 1.2], cricket: ['protein', 30], apple: ['fruit', 10], water: ['water', 20]}; // a 20 mg drop of honey water holds ~8 mg sugar; a 6×4×5 mm apple piece ~100 mg with ~10 mg sugar // a 5 mg drop of honey water holds ~2 mg sugar
+const FOOD_KIND = {aphids: ['honeydew', 0.1], honey: ['sugar', 8], fly: ['protein', 1.2], cricket: ['protein', 30], apple: ['fruit', 10], water: ['water', 20]}; // a 20 mg drop of honey water holds ~8 mg sugar; a 6×4×5 mm apple piece ~100 mg with ~10 mg sugar // a 5 mg drop of honey water holds ~2 mg sugar
 function dropFood(p, kind) {
   if (!p || !p.hit) return null;
   const [type, mg] = FOOD_KIND[kind] || FOOD_KIND.honey;
@@ -1830,6 +1884,12 @@ function dropFood(p, kind) {
   }
   if (!c) { const x = Math.max(0, Math.min(VX - 1, Math.floor(p.x))), z = Math.max(1, Math.min(VZ - 2, Math.floor(p.z))); let y = VY - 1; while (y > 0 && antFree(x, y - 1, z)) y--; if (!antFree(x, y, z)) return null; c = {x, y, z}; }
   if (kind === 'fly') { const f = addFood(type, c, mg); f.inside = false; f.whole = true; return f; } // each fly is a body of its own
+  if (kind === 'aphids') { // a twig with ~20 aphids (Aphis fabae on a cut bean shoot, as keepers give it)
+    const f = addFood(type, c, mg); Object.assign(f, {inside: false, n: 20, r: 3, life: rnd(...BIO.aphidLife) * DAY, aphid: true});
+    const g = new THREE.Group(), twig = new THREE.Mesh(new THREE.CylinderGeometry(0.5 * MM, 0.7 * MM, 14 * MM, 8), twigMat); twig.rotation.z = Math.PI / 2; twig.position.y = 0.6 * MM; g.add(twig);
+    const ins = new THREE.InstancedMesh(G.aphid, aphidMat, BIO.aphidMax); ins.count = 0; g.add(ins); g.rotation.y = Math.random() * Math.PI; f.mesh = g; f.ins = ins; f.shown = -1;
+    gpos(f, g.position); g.position.y = T + f.y * VOX; terr.add(g); aphidDraw(f); return f;
+  }
   if (kind === 'apple') { // a piece of apple: a real body on the sand that the ants walk around and over; they lick the juice
     // a wedge cut from an apple (radius ~6 mm, 4 mm thick) lying on its cut face; red skin along the curved side (vertex colours)
     const mm = 1 / 120, Rw = 6 * mm, sh = new THREE.Shape(); sh.moveTo(0, 0); sh.absarc(0, 0, Rw, -0.5, 0.5, false); sh.lineTo(0, 0);
@@ -1860,6 +1920,7 @@ function addWorker(c) {
 function eclose(b) { // a new worker leaves the cocoon (helped by nurses)
   brood.splice(brood.indexOf(b), 1); if (b.mesh) terr.remove(b.mesh);
   const p = antFree(b.x, b.y, b.z) ? b : freeSpotNear(b, true) || b;
+  if (b.sex) { alates.push({sex: b.sex, x: p.x, y: p.y, z: p.z, res: 10, born: simNow, mesh: null, fly: 0}); COL.bornSex = (COL.bornSex || 0) + 1; return; } // a winged young queen or male: stays in the nest until the nuptial flight
   newAnt(p, {age: 0, res: 6, task: 'nurse', odoB: 0}); COL.born++;
 }
 function antAct(a) {
@@ -1931,7 +1992,7 @@ function colonyTick(dt) {
     if (b.kind === 'egg' && age >= BIO.egg) { b.kind = 'larva'; b.stage = simNow; b.lastFed = b.lastProt = simNow; }
     else if (b.kind === 'larva') {
       if (simNow - b.lastFed > BIO.larvaStarve * DAY || simNow - (b.lastProt || 0) > 16 * DAY) { brood.splice(brood.indexOf(b), 1); if (b.mesh) terr.remove(b.mesh); continue; } // starved, or kept on sugar too long: eaten by the workers (brood cannibalism)
-      if (b.fed >= BIO.larvaProtein && age >= BIO.larva) { b.kind = 'pupa'; b.stage = simNow; }
+      if (b.fed >= larvaNeed(b) && age >= (b.sex ? BIO.sexLarva : BIO.larva)) { b.kind = 'pupa'; b.stage = simNow; }
     }
   }
   // food on the surface goes off: honey water seeps away and dries (~9 h), prey dries out within 1-2 days (keeper practice)
@@ -1942,8 +2003,14 @@ function colonyTick(dt) {
       fruitPos(f); f.wmg *= Math.exp(-dt / (3 * DAY)); const k = Math.min(1, f.age / f.rotAt);
       if (!f.mouldy) f.flesh.color.setHex(0xffffff).lerp(_brown, k * 0.7); if (f.age > f.rotAt + DAY && !f.mouldy) { f.mouldy = true; f.flesh.color.setHex(0x8f9a86); }
       if (f.age > f.rotAt + 4 * DAY) f.mg = 0;
+    } else if (f.type === 'honeydew') { // aphids on a cut twig: honeydew builds up, tended colonies grow, after about a week the twig dries and they die off
+      const herd = ants.filter(a => a.tendF === f && !a.dead).length, life = f.age < f.life;
+      f.n = Math.min(BIO.aphidMax, f.n * Math.exp((life ? (herd ? 0.25 : 0.08) : -0.6) * dt / DAY)); // tended aphids breed faster (protection, honeydew removal)
+      f.mg = Math.min(f.n * 0.03, f.mg + f.n * BIO.aphidSug * dt / HOUR); // untended honeydew drips off: the store stays small
+      aphidDraw(f);
     } else if (f.age > 36 * HOUR) f.mg = 0; }
-  for (const f of food.slice()) if (f.mg <= 0.005) { food.splice(food.indexOf(f), 1); if (f.mesh) terr.remove(f.mesh); if (f.body) removeBody(f.body); }
+  for (const f of food.slice()) if (f.type === 'honeydew' ? f.n < 1 : f.mg <= 0.005) { food.splice(food.indexOf(f), 1); if (f.mesh) terr.remove(f.mesh); if (f.body) removeBody(f.body); for (const a of ants) if (a.tendF === f) a.tendF = null; }
+  alatesTick(dt);
   if (simNow >= COL.nextStim) { colonyStimuli(); COL.nextStim = simNow + 120; }
   monTick();
   if (COL.stage < 2 && simNow >= COL.nextNest) { COL.nextNest = simNow + 600; if (COL.stage === 0) foundNest(); else moveNest(); }
@@ -2004,6 +2071,7 @@ function antsUpdate(dt) {
 // ---------- drawing ----------
 const colonyMats = [];
 const cmat = (color, rough) => { const m = new THREE.MeshStandardMaterial({color, roughness: rough}); colonyMats.push(m); return m; };
+const twigMat = cmat(0x6f7f3a, 0.8), aphidMat = cmat(0x8fbf4a, 0.5), wingMat = new THREE.MeshStandardMaterial({color: 0xd8dde0, roughness: 0.2, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false}), maleMat = cmat(0x16100c, 0.4);
 const antMat = cmat(0x1a0d08, 0.45), queenMat = cmat(0x2a140a, 0.4), deadMat = cmat(0x77706a, 0.8), eggMat = cmat(0xf4f1e6, 0.5), larvaMat = cmat(0xf1ece0, 0.6),
   pupaMat = cmat(0xd9c39a, 0.75), sugarMat = cmat(0xd99a2b, 0.15), proteinMat = cmat(0x6b2d1c, 0.7), soilMat = cmat(0xc08a62, 0.9), mouldMat = cmat(0x8f9a86, 0.95);
 sugarMat.transparent = true; sugarMat.opacity = 0.85;
@@ -2011,13 +2079,13 @@ const waterMat = cmat(0xbfe3f2, 0.05); waterMat.transparent = true; waterMat.opa
 // true sizes of Lasius niger (1 unit = 120 mm): worker 4 mm long, 1.1 mm wide; queen 8.5 mm; egg 0.5 mm; grown larva 3 mm; worker cocoon 4.5 mm
 const MM = 1 / 120, ell = (a, b, c, s = 12) => new THREE.SphereGeometry(1, s, s * 2 / 3 | 0).scale(a * MM, b * MM, c * MM);
 const G = {ant: ell(0.55, 0.5, 2), queen: ell(1.3, 1.2, 4.25, 14), egg: ell(0.25, 0.25, 0.35, 8), larva: ell(0.75, 0.75, 1.5, 10),
-  pupa: ell(0.9, 0.9, 2.25, 10), bit: new THREE.SphereGeometry(0.3 * MM, 8, 6), food: new THREE.SphereGeometry(1, 16, 12)};
+  pupa: ell(0.9, 0.9, 2.25, 10), aphid: ell(0.5, 0.45, 0.85, 8), wing: new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0), bit: new THREE.SphereGeometry(0.3 * MM, 8, 6), food: new THREE.SphereGeometry(1, 16, 12)};
 const antLabel = {go: 'unterwegs', dig: 'gräbt', drop: 'legt Sand ab', rest: 'ruht', groom: 'putzt sich', antenna: 'betastet eine Nestgenossin', troph: 'teilt Futter (Mund zu Mund)',
-  drink: 'trinkt', cut: 'zerlegt Beute', feed: 'füttert eine Larve', feedQ: 'füttert die Königin', pickBrood: 'hebt Brut auf', takeProt: 'holt Futter für eine Larve', putBrood: 'legt Brut ab', help: 'hilft beim Schlüpfen',
+  guard: 'hält Wache am Eingang', milk: 'melkt Blattläuse', guardA: 'bewacht die Blattläuse', drink: 'trinkt', cut: 'zerlegt Beute', feed: 'füttert eine Larve', feedQ: 'füttert die Königin', pickBrood: 'hebt Brut auf', takeProt: 'holt Futter für eine Larve', putBrood: 'legt Brut ab', help: 'hilft beim Schlüpfen',
   dropLoad: 'legt ab', alarm: 'Alarm!', dead: 'tot', grab: 'packt eine Fliege', groomQ: 'pflegt die Königin', allogroom: 'putzt eine Nestgenossin'};
-const taskLabel = {idle: 'Innendienst', nurse: 'Brutpflege', dig: 'Bauen', forage: 'Futtersuche', undertake: 'Bestattung'};
+const taskLabel = {idle: 'Innendienst', nurse: 'Brutpflege', dig: 'Bauen', forage: 'Futtersuche', undertake: 'Bestattung', guard: 'Wache', tend: 'Blattlauspflege'};
 // what the workers are doing right now, grouped (shown under the clock)
-const ACT_ORDER = ['Bauen', 'Brutpflege', 'Futtersuche', 'Bestattung', 'Innendienst', 'Kontakt', 'Putzen', 'Alarm', 'Ruhen'];
+const ACT_ORDER = ['Bauen', 'Brutpflege', 'Futtersuche', 'Blattlauspflege', 'Wache', 'Bestattung', 'Innendienst', 'Kontakt', 'Putzen', 'Alarm', 'Ruhen'];
 function actGroup(a) {
   if (a.state === 'rest') return 'Ruhen';
   if (a.state === 'alarm') return 'Alarm';
@@ -2027,7 +2095,11 @@ function actGroup(a) {
 }
 function actsText() {
   const n = {}; for (const a of ants) if (!a.dead && !a.queen) { const g = actGroup(a); n[g] = (n[g] || 0) + 1; }
-  return ACT_ORDER.filter(k => n[k]).map(k => `${k} <b>${n[k]}</b>`).join(' · ');
+  let t = ACT_ORDER.filter(k => n[k]).map(k => `${k} <b>${n[k]}</b>`).join(' · ');
+  const st = ants.reduce((s, a) => s + (!a.dead && !a.queen && a.task !== 'forage' && a.task !== 'tend' && !outside(a.x, a.y, a.z) ? a.crop : 0), 0);
+  if (st > 0.05) t += ` · Vorrat im Kropf <b>${st.toFixed(1)} mg</b>`;
+  if (alates.length) t += ` · Geschlechtstiere <b>${alates.filter(x => x.sex === 'gyne').length}♀ ${alates.filter(x => x.sex === 'male').length}♂</b>`;
+  return t;
 }
 function describeAnt(a) {
   if (a.dead) return 'tot';
@@ -2062,6 +2134,11 @@ function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the 
   if (want === 'walk') Q.act.walk.timeScale = Math.min(3, Math.max(0.3, v / 4.8)); // the clip walks 4.8 mm/s at timeScale 1
   Q.mixer.update(dt);
 }
+function aphidDraw(f) { // instanced aphids along the twig, more as the colony grows
+  const n = Math.min(BIO.aphidMax, Math.round(f.n)); if (n === f.shown) return; f.shown = n; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
+  for (let k = 0; k < n; k++) { const u = ((k * 0.618) % 1) - 0.5, a = k * 2.4; v.set(u * 12 * MM, (0.6 + 0.75 * Math.cos(a)) * MM, 0.75 * Math.sin(a) * MM); e.set(0, Math.random() < 0.5 ? 0 : Math.PI, a); q.setFromEuler(e); sc.setScalar(0.6 + 0.4 * ((k * 0.37) % 1)); m.compose(v, q, sc); f.ins.setMatrixAt(k, m); }
+  f.ins.count = n; f.ins.instanceMatrix.needsUpdate = true;
+}
 function syncMesh(o, geo, mat, scale) {
   if (!o.mesh) { o.mesh = new THREE.Mesh(geo, mat); o.mesh.castShadow = true; o.mesh.renderOrder = xrayOn() ? 5 : 0; terr.add(o.mesh); gpos(o, o.mesh.position); }
   if (o.mesh.material !== mat) o.mesh.material = mat;
@@ -2077,9 +2154,10 @@ function antsDraw(dt = 0) {
     if (!a.bit) { a.bit = new THREE.Mesh(G.bit, soilMat); a.bit.position.set(0, 0, 2.3 * MM); a.mesh.add(a.bit); } // held in the mandibles
     a.bit.visible = !!kind && !(a.load && a.load.ref); if (kind) a.bit.material = kind; a.bit.renderOrder = a.mesh.renderOrder + 1;
   }
-  for (const b of brood) syncMesh(b, G[b.kind], {egg: eggMat, larva: larvaMat, pupa: pupaMat}[b.kind], b.kind === 'larva' ? 0.35 + 0.65 * Math.min(1, b.fed / BIO.larvaProtein) : 1);
-  for (const f of food) if (!f.body) syncMesh(f, G.food, f.type === 'water' ? waterMat : f.type === 'sugar' ? sugarMat : f.mouldy || f.refuse ? mouldMat : proteinMat, foodR(f) / 120);
-  for (const f of food) if (f.mesh && !f.carried) { const liquid = f.type === 'sugar' || f.type === 'water', r = foodR(f); f.mesh.scale.y = f.mesh.scale.x * (liquid ? 0.55 : 0.85); f.mesh.position.y = T + f.y * VOX + r * (liquid ? 0.55 : 0.85) / 120; } // resting on the ground, not sunk into it
+  for (const b of brood) syncMesh(b, G[b.kind], {egg: eggMat, larva: larvaMat, pupa: pupaMat}[b.kind], b.kind === 'larva' ? (0.35 + 0.65 * Math.min(1, b.fed / BIO.larvaProtein)) * (b.sex === 'gyne' ? 1 + 0.8 * Math.min(1, b.fed / BIO.gyneProt) : 1) : b.kind === 'pupa' && b.sex === 'gyne' ? 1.8 : 1); // young-queen larvae and pupae grow much bigger
+  alatesDraw();
+  for (const f of food) if (!f.body && !f.aphid) syncMesh(f, G.food, f.type === 'water' ? waterMat : f.type === 'sugar' ? sugarMat : f.mouldy || f.refuse ? mouldMat : proteinMat, foodR(f) / 120);
+  for (const f of food) if (f.mesh && !f.carried && !f.aphid) { const liquid = f.type === 'sugar' || f.type === 'water', r = foodR(f); f.mesh.scale.y = f.mesh.scale.x * (liquid ? 0.55 : 0.85); f.mesh.position.y = T + f.y * VOX + r * (liquid ? 0.55 : 0.85) / 120; } // resting on the ground, not sunk into it
 }
 const xrayOn = () => typeof xray !== 'undefined' && xray;
 function colonySummary() {
@@ -2808,7 +2886,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
