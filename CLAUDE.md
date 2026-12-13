@@ -100,13 +100,15 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Uhr oben links, darunter die Tätigkeiten der Arbeiterinnen (`actsText`/`actGroup`: Bauen, Brutpflege, Futtersuche, Blattlauspflege, Wache, Bestattung, Innendienst, Futter teilen (Trophallaxis), Fühlerkontakt (Antennation), Putzen (selbst und gegenseitig), Alarm, Ruhen; 1×/s)
     - „Ameise“ verfolgt reihum alle lebenden Tiere inkl. Königin, Zustand im Hinweis
     - Statistik mit Kolonie-Zusammenfassung
-- Königin als geriggtes 3D-Modell (`assets/queen/queen_lod1.glb`, 4k Dreiecke, meshopt + WebP; im Artifact als Asset `/_blob/70856a910e1d09e2c82c35ecf6fe7227`): `queen3dUpdate` tauscht den Ellipsoiden gegen das Modell, Clip nach sichtbarer Geschwindigkeit (`walk` timeScale = v/4,8 mm/s, `idle`, `lay` nach jedem Ei), aufrecht ausgerichtet, Durchsicht über `renderOrder`. Abschaltbar im Entwicklermenü (`ameisenfarm-q3d` = 0). Auf dem Handy vom Nutzer gemessen: fps in Ordnung.
+- Königin als geriggtes 3D-Modell (`assets/queen/queen_lod1.glb`, 4k Dreiecke, meshopt + WebP; im Artifact als Asset `/_blob/70856a910e1d09e2c82c35ecf6fe7227`): `queen3dUpdate` tauscht den Ellipsoiden gegen das Modell, Clip nach sichtbarer Geschwindigkeit (`walk` timeScale = v/4,8 mm/s, `idle`, `lay` nach jedem Ei), Durchsicht über `renderOrder`.
+  - Ausrichtung (`orientOnSurface`): Kopf in Laufrichtung, Bauch zur Fläche (Boden, Schachtwand; die Scheiben zählen nicht; im Schacht mit Sand beidseits Rücken zum Betrachter).
+  - Fuß-IK (`queenIK`, `grainNear`, `footAt`, `ikLeg`): jeder Fuß steht auf einem freiliegenden Korn (freie Seite zum Körper, Suche ~1,8 mm), jenseits einer Scheibe auf dem Glas. Dreifuß-Gang (L1 R2 L3 / R1 L2 R3): die Gruppe, deren Füße am weitesten zurückliegen, hebt ab (Schritt ab 0,9 mm, Schwungdauer nach Tempo 0,05–0,25 s, Hub 0,5 mm). CCD über Femur, Tibia, Tarsus (Tarsuslänge aus den gebundenen Vertices) ausgehend von der Clip-Pose; Körperhöhe folgt den Füßen (`hOff`, ±0,6 mm). Bei `lay`/`groom` keine IK. Kosten gemessen 0,004 ms pro Bild, 0,14 ms bei Neusuche aller Füße. Abschaltbar im Entwicklermenü (`ameisenfarm-q3d` = 0). Auf dem Handy vom Nutzer gemessen: fps in Ordnung.
 - Darstellung maßstabsgetreu (Lasius niger): Arbeiterin 4 × 1,1 mm, Königin 8,5 mm, Ei 0,5 mm, Larve bis 3 mm, Kokon 4,5 mm; Körper in Laufrichtung ausgerichtet, Last zwischen den Mandibeln. Sichtbares Sandkorn ≈ 0,4 mm.
 - Kamera: links drehen, mittlere/rechte Maustaste verschieben (auf den Terrarienbereich begrenzt, auch bei aktivem Werkzeug), Mausrad/zwei Finger zoomen. Button „Zentrieren“ gleitet in 0,45 s zurück zur Startansicht (beendet das Verfolgen).
 - Durchsicht (Button): Sand halbtransparent. Ein zweiter Shader-Marsch hinter der Oberfläche (`uXray`, auf die Boxtiefe begrenzt) färbt von Sand umschlossene Hohlräume dunkel, damit Tunnel und Kammern sichtbar werden. Ameisen, Brut und Futter werden darüber gezeichnet.
 
 ## Nächster Schritt
-Ameise als Modell mit Körper (Dreifußgang-Animation). Offene Punkte der Experten:
+Arbeiterin-Modell einbauen (`assets/worker/`: LOD0/1/2, VAT für die Masse in einem Draw-Call, siehe README dort); Performance mit dem Nutzer abstimmen. Offene Punkte der Experten:
 - Biologie: Umlagern nach Feuchte, Rekrutierung im Nest, Eiablage an Protein koppeln.
 - Performance: InstancedMesh für Kolonie-Objekte, Zwischenspeicher in `antMove`, Raster statt O(n)-Suchen, `supSolveDirty` ins Zeitbudget, `queenField` speicherschonender.
 

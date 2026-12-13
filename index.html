@@ -2130,18 +2130,95 @@ if (Q3D) (async () => {
   const holder = new THREE.Group(); holder.add(root);
   const mixer = new THREE.AnimationMixer(root), act = Object.fromEntries(g.animations.map(c => [c.name, mixer.clipAction(c)]));
   act.lay.setLoop(THREE.LoopOnce); act.lay.clampWhenFinished = true;
-  queen3d = {holder, meshes, xr: null, mixer, act, cur: null, eggs: -1, layUntil: 0, prev: new THREE.Vector3()};
+  queen3d = {holder, meshes, xr: null, mixer, act, cur: null, eggs: -1, layUntil: 0, prev: new THREE.Vector3(), v: 0, base: null, hOff: 0};
+  ikSetup(queen3d, root);
 })().catch(e => console.warn('Königin-Modell nicht geladen', e));
 function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the clip from the visible speed
   const Q = queen3d; if (!Q || !a || a.dead) return;
-  if (a.mesh !== Q.holder) { if (a.mesh) terr.remove(a.mesh); a.mesh = Q.holder; a.bit = null; terr.add(Q.holder); gpos(a, Q.holder.position); Q.prev.copy(Q.holder.position); }
-  const v = dt > 0 ? Q.holder.position.distanceTo(Q.prev) * 120 / dt : 0; Q.prev.copy(Q.holder.position); // mm/s on screen
+  if (a.mesh !== Q.holder) { if (a.mesh) terr.remove(a.mesh); a.mesh = Q.holder; a.bit = null; terr.add(Q.holder); gpos(a, Q.holder.position); Q.prev.copy(Q.holder.position); Q.base = null; Q.hOff = 0; for (const l of Q.legs || []) l.set = false; }
+  const v = Q.v = dt > 0 && Q.base ? Q.base.distanceTo(Q.prev) * 120 / dt : 0; if (Q.base) Q.prev.copy(Q.base); // mm/s on screen
   const xr = xrayOn(); if (xr !== Q.xr) { Q.xr = xr; for (const m of Q.meshes) m.renderOrder = xr ? 5 : 0; } // drawn over the see-through sand like the other ants
   if (COL.eggsLaid !== Q.eggs) { if (Q.eggs >= 0) Q.layUntil = performance.now() + 4000; Q.eggs = COL.eggsLaid; }
   const want = performance.now() < Q.layUntil ? 'lay' : v > 0.6 ? 'walk' : 'idle';
   if (want !== Q.cur) { const n = Q.act[want].reset().fadeIn(0.25).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.25); Q.cur = want; }
   if (want === 'walk') Q.act.walk.timeScale = Math.min(3, Math.max(0.3, v / 4.8)); // the clip walks 4.8 mm/s at timeScale 1
+  for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0); // the clips may leave a leg joint out: start every frame from the rest pose, never from last frame's IK
   Q.mixer.update(dt);
+}
+// foot IK: every foot stands on one sand grain (an exposed voxel), the legs step in the alternating tripod of ants (L1 R2 L3 / R1 L2 R3,
+// Hughes 1952; Zollikofer 1994), a CCD solver bends femur, tibia and tarsus from the clip's pose, the body height follows the feet
+const LEGS = ['L1', 'R2', 'L3', 'R1', 'L2', 'R3'];
+const _ia = new THREE.Vector3(), _ib = new THREE.Vector3(), _ic = new THREE.Vector3(), _iu = new THREE.Vector3(), _if = new THREE.Vector3(), _ih = new THREE.Vector3(), _iw = new THREE.Vector3();
+const _iq = new THREE.Quaternion(), _ip = new THREE.Quaternion(), _ir = new THREE.Quaternion();
+function ikSetup(Q, root) {
+  const mesh = Q.meshes.find(m => m.isSkinnedMesh), sk = mesh && mesh.skeleton;
+  Q.legs = LEGS.map((n, k) => {
+    const b = ['femur', 'tibia', 'tarsus'].map(p => root.getObjectByName(p + '_' + n)); if (b.some(x => !x)) return null;
+    for (const x of b) x.userData.q0 = x.quaternion.clone();
+    let L = 0.0011; // tarsus length in model metres, measured from the vertices bound to it
+    const j = sk ? sk.bones.indexOf(b[2]) : -1;
+    if (j >= 0) { const g = mesh.geometry.attributes, inv = sk.boneInverses[j], v = new THREE.Vector3(); let m = 0;
+      for (let i = 0; i < g.position.count; i++) { const si = [g.skinIndex.getX(i), g.skinIndex.getY(i), g.skinIndex.getZ(i), g.skinIndex.getW(i)], sw = [g.skinWeight.getX(i), g.skinWeight.getY(i), g.skinWeight.getZ(i), g.skinWeight.getW(i)];
+        let w = 0; for (let c = 0; c < 4; c++) if (si[c] === j) w += sw[c];
+        if (w > 0.5) { v.fromBufferAttribute(g.position, i).applyMatrix4(mesh.bindMatrix).applyMatrix4(inv); if (v.y > m) m = v.y; } }
+      if (m > 0.0003 && m < 0.004) L = m; }
+    return {b, L, g: k < 3 ? 0 : 1, home: new THREE.Vector3(), h: new THREE.Vector3(), P: new THREE.Vector3(), P0: new THREE.Vector3(), P1: new THREE.Vector3(), s: -1, set: false, ok: false};
+  });
+  if (Q.legs.some(l => !l)) { Q.legs = null; return; }
+  Q.act.idle.play(); Q.mixer.update(0); Q.holder.updateMatrixWorld(true); // where the feet stand in the resting pose, in the holder's frame
+  for (const l of Q.legs) Q.holder.worldToLocal(ikTip(l, l.home));
+  Q.act.idle.stop();
+}
+const ikTip = (l, out) => out.set(0, l.L, 0).applyMatrix4(l.b[2].matrixWorld);
+function grainNear(h, body, out) { // the nearest exposed grain within ~1.8 mm of h (terrarium frame): it must have a free side that faces the body,
+  // the foot stands on that side (floor, wall or tunnel roof alike)
+  const R = Math.min(5, Math.ceil(1.8 / voxMM)), cx = Math.round((h.x + volSize.x / 2) / VOX - 0.5), cy = Math.round((h.y - T) / VOX - 0.5), cz = Math.round((h.z + volSize.z / 2) / VOX - 0.5), g = {x: 0, y: 0, z: 0};
+  let best = 1e9;
+  for (let dz = -R; dz <= R; dz++) for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+    const x = cx + dx, y = cy + dy, z = cz + dz; if (!vin(x, y, z)) continue; const i = x + y * VX + z * SXY; if (!vox[i] && !obj[i]) continue;
+    let nx = 0, ny = 0, nz = 0; for (const f of FACES) { const X = x + f[0], Y = y + f[1], Z = z + f[2]; if (Y >= VY || vin(X, Y, Z) && !vox[X + Y * VX + Z * SXY] && !obj[X + Y * VX + Z * SXY]) { nx += f[0]; ny += f[1]; nz += f[2]; } }
+    const nl = Math.hypot(nx, ny, nz); if (!nl) continue; g.x = x; g.y = y; g.z = z; gpos(g, _ic);
+    if (nx * (body.x - _ic.x) + ny * (body.y - _ic.y) + nz * (body.z - _ic.z) <= 0) continue; // free side turned away: the far side of a wall
+    _ic.x += nx / nl * VOX * 0.45; _ic.y += ny / nl * VOX * 0.45; _ic.z += nz / nl * VOX * 0.45; const d = _ic.distanceToSquared(h); if (d < best) { best = d; out.copy(_ic); }
+  }
+  return best < 1e9;
+}
+function footAt(h, body, out) { // a foot beyond a pane stands on the glass (ants walk on it), otherwise on the nearest grain
+  const zl = volSize.z / 2 - 0.1 / 120, xl = volSize.x / 2 - 0.1 / 120;
+  if (Math.abs(h.z) > zl || Math.abs(h.x) > xl) { out.copy(h); out.z = Math.max(-zl, Math.min(zl, h.z)); out.x = Math.max(-xl, Math.min(xl, h.x)); return true; }
+  return grainNear(h, body, out);
+}
+function ikLeg(l, T) { // cyclic coordinate descent, tarsus -> tibia -> femur, at most 0.4 rad a joint and pass
+  for (let it = 0; it < 6; it++) for (let k = 2; k >= 0; k--) {
+    const bone = l.b[k]; ikTip(l, _ia); if (_ia.distanceToSquared(T) < 1e-10) return;
+    bone.getWorldPosition(_ib); _ia.sub(_ib).normalize(); _ic.copy(T).sub(_ib).normalize();
+    const ang = Math.min(0.4, Math.acos(Math.min(1, Math.max(-1, _ia.dot(_ic))))); if (ang < 1e-4) continue;
+    _iu.crossVectors(_ia, _ic); if (_iu.lengthSq() < 1e-12) continue; _iq.setFromAxisAngle(_iu.normalize(), ang);
+    bone.parent.getWorldQuaternion(_ip); _ir.copy(_ip).invert().multiply(_iq).multiply(_ip); bone.quaternion.premultiply(_ir); bone.updateMatrixWorld(true);
+  }
+}
+function queenIK(dt) {
+  const Q = queen3d; if (!Q || !Q.legs) return;
+  if (Q.cur === 'lay' || Q.cur === 'groom') { for (const l of Q.legs) l.set = false; return; } // laying and grooming keep the clip's legs
+  const H = Q.holder; H.updateMatrixWorld(true);
+  const up = _iw.set(0, 1, 0).applyQuaternion(H.quaternion), fwd = _if.set(0, 0, 1).applyQuaternion(H.quaternion), step = 0.9 / 120, moving = Q.v > 0.6;
+  for (const l of Q.legs) { l.h.copy(l.home).applyMatrix4(H.matrix); if (moving) l.h.addScaledVector(fwd, step * 0.35); }
+  for (const l of Q.legs) if (!l.set || l.s < 0 && l.P.distanceTo(l.h) > 4 * step) { l.ok = footAt(l.h, H.position, l.P); if (!l.ok) l.P.copy(l.h); l.set = true; l.s = -1; } // first contact, or after a jump in time-lapse: set down at once
+  if (!Q.legs.some(l => l.s >= 0)) { // the tripod whose feet lag furthest behind lifts
+    const need = [0, 0]; for (const l of Q.legs) need[l.g] = Math.max(need[l.g], l.P.distanceTo(l.h));
+    const g = need[0] === need[1] ? 1 - (Q.lastG || 0) : need[0] > need[1] ? 0 : 1;
+    if (need[g] > (moving ? step : 0.5 * step)) {
+      Q.lastG = g; Q.swingT = moving ? Math.min(0.25, Math.max(0.05, 0.5 * 0.9 / Math.max(Q.v, 0.1))) : 0.15;
+      for (const l of Q.legs) if (l.g === g) { l.P0.copy(l.P); l.ok = footAt(_ih.copy(l.h).addScaledVector(fwd, moving ? 0.5 * step : 0), H.position, l.P1); if (!l.ok) l.P1.copy(l.h); l.s = 0; }
+    }
+  }
+  let lift = 0, n = 0;
+  for (let k = 0; k < 6; k++) { const l = Q.legs[k];
+    if (l.s >= 0) { l.s = Math.min(1, l.s + dt / Q.swingT); l.P.lerpVectors(l.P0, l.P1, l.s).addScaledVector(up, Math.sin(Math.PI * l.s) * 0.5 / 120); if (l.s >= 1) { l.s = -1; l.P.copy(l.P1); } }
+    else if (l.ok) { lift += _ib.copy(l.P).sub(l.h).dot(up); n++; }
+    if (l.ok || l.s >= 0) ikLeg(l, terr.localToWorld(_ih.copy(l.P)));
+  }
+  if (n) Q.hOff = Math.max(-0.6 / 120, Math.min(0.6 / 120, Q.hOff + (lift / n) * Math.min(1, dt * 6))); // the body settles to the height its feet reach
 }
 function aphidDraw(f) { // instanced aphids along the twig, more as the colony grows
   const n = Math.min(BIO.aphidMax, Math.round(f.n)); if (n === f.shown) return; f.shown = n; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
@@ -2169,7 +2246,8 @@ function orientOnSurface(a) {
 function antsDraw(dt = 0) {
   queen3dUpdate(COL.queen, dt);
   for (const a of ants) {
-    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { a.mesh.position.lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) orientOnSurface(a); continue; } // the model follows slopes and climbs walls
+    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { const Q = queen3d; Q.base = (Q.base || gpos(a, new THREE.Vector3())).lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) orientOnSurface(a);
+      a.mesh.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(a.mesh.quaternion), Q.hOff); queenIK(dt); continue; } // the model follows slopes and climbs walls, its feet stand on grains
     syncMesh(a, a.queen ? G.queen : G.ant, a.dead ? (a.sporing ? mouldMat : deadMat) : a.queen ? queenMat : antMat);
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
     if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } // body along the walking direction
@@ -2908,7 +2986,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {get queen3d() { return queen3d; }, queenIK, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
