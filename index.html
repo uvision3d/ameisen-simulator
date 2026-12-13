@@ -589,6 +589,7 @@ function step() {
     if (solid6(x, y, z) < 2) { vox[i] = v + 127; lc[chunkOf(x, y, z)]++; touch(x, y, z); }
   }
   if (tick & 1) bodiesStep();
+  if ((tick & 3) === 0) consolidate(6);
   stepN++;
   for (let r = recheck.length - 1; r >= 0; r--) if (recheck[r].t <= stepN) { const b = recheck[r].b; recheck.splice(r, 1); supDirty(b[0], b[1], b[2], b[3], b[4], b[5]); }
   if (supFull && --supFull === 0) supSolve(true); // after tilting: once the tank is held still
@@ -622,10 +623,10 @@ function uploadVol() {
 let SPAN, SPAN_L, SCAP;
 function setCohesion(spanMM) { SPAN = Math.min(4000, Math.max(6, Math.round(3 * spanMM / voxMM))); SPAN_L = Math.round(SPAN * 0.45); SCAP = SPAN + 4; }
 // developer slider 0..100 %: free span of packed sand 3..80 mm, loose grains slide less the moister the sand
-let cohesion = 31; // ≈ 16 mm
-try { const v = localStorage.getItem('ameisenfarm-cohesion'); if (v !== null && +v >= 0 && +v <= 100) cohesion = +v; } catch (e) {}
+let cohesion = 50; // ≈ 30 mm free span: moist formicarium sand (new storage key so the firmer default applies once)
+try { const v = localStorage.getItem('ameisenfarm-cohesion-v2'); if (v !== null && +v >= 0 && +v <= 100) cohesion = +v; } catch (e) {}
 const cohesionSpan = c => 3 + 77 * (c / 100) ** 1.5;
-function applyCohesion(c) { cohesion = c; setCohesion(cohesionSpan(c)); FRICT = 0.6 - 0.5 * c / 100; }
+function applyCohesion(c) { cohesion = c; setCohesion(cohesionSpan(c)); FRICT = 0.3 - 0.25 * c / 100; } // moist grains slide less readily: steeper heaps (about 40-45° at the default)
 applyCohesion(cohesion);
 const atGlass = (x, z) => x === 0 || z === 0 || x === VX - 1 || z === VZ - 1;
 const sup = new Uint16Array(VN), obj = new Uint8Array(VN); // obj: 0 free, else id of the rigid body occupying the voxel
@@ -639,12 +640,40 @@ function supDirty(x0, y0, z0, x1, y1, z1) {
   }
   sbs.push([x0, y0, z0, x1, y1, z1]); sb = sbs;
 }
+// grains are not identical cubes: a voxel standing on a single voxel with nothing beside it (no lateral neighbour, no
+// diagonal support below) is a pillar one grain thick, which real sand cannot build; it is carried only at a high cost
+const PILLAR = 12;
+function lone(x, y, z, ux, uy) {
+  const s = (X, Y, Z) => X >= 0 && Y >= 0 && Z >= 0 && X < VX && Y < VY && Z < VZ && (vox[X + Y * VX + Z * SXY] || obj[X + Y * VX + Z * SXY]);
+  return !(s(x + ux, y + uy, z) || s(x - ux, y - uy, z) || s(x, y, z + 1) || s(x, y, z - 1));
+}
+// moist loose sand settles and binds again: a grain that has come to rest, lies on something and is embedded on most
+// sides becomes packed sand after a while, if it would be carried there (support taken from its packed neighbours)
+let conC = 0, conN = 0;
+function consolidate(chunks) {
+  const nC = lc.length, ux = -D0y, uy = D0x;
+  for (let k = 0; k < chunks; k++) {
+    const c = conC = (conC + 1) % nC; if (!lc[c] || act[c]) continue; // only chunks that have come to rest
+    const cz = (c / KXY) | 0, cy = ((c - cz * KXY) / KX) | 0, cx = c - cz * KXY - cy * KX;
+    for (let z = cz * 8; z < Math.min(VZ, cz * 8 + 8); z++) for (let y = cy * 8; y < Math.min(VY, cy * 8 + 8); y++) for (let x = cx * 8; x < Math.min(VX, cx * 8 + 8); x++) {
+      const i = x + y * VX + z * SXY, v = vox[i]; if (v < 128 || vvx[i] || vvy[i] || Math.random() > 0.3) continue;
+      if (!isSolidG(x + D0x, y + D0y, z) || solid6(x, y, z) < 4) continue;
+      let d = 1e9; const X = x + D0x, Y = y + D0y;
+      if (!vin(X, Y, z)) d = Y < VY ? 0 : 1e9; else { const j = X + Y * VX + z * SXY; if (obj[j]) d = 0; else if (vox[j] && vox[j] < 128) d = sup[j] + (lone(x, y, z, ux, uy) ? PILLAR : 0); }
+      for (const [ax, ay, az] of [[ux, uy, 0], [-ux, -uy, 0], [0, 0, 1], [0, 0, -1]]) { const q = [X + ax, Y + ay, z + az]; if (vin(...q)) { const j = q[0] + q[1] * VX + q[2] * SXY; if (vox[j] && vox[j] < 128) d = Math.min(d, sup[j] + 1); } }
+      for (const f of FACES) { const q = [x + f[0], y + f[1], z + f[2]]; if (vin(...q)) { const j = q[0] + q[1] * VX + q[2] * SXY; if (vox[j] && vox[j] < 128) d = Math.min(d, sup[j] + 3); } }
+      if (d > SPAN) continue;
+      vox[i] = v - 127; sup[i] = d; lc[c]--; conN++; touch(x, y, z); act[c] = 0; // stays asleep: nothing moves
+    }
+  }
+}
+const isSolidG = (x, y, z) => !vin(x, y, z) ? y < VY : vox[x + y * VX + z * SXY] !== 0 || obj[x + y * VX + z * SXY] !== 0;
 function supSolveDirty() { // a few boxes per call, the rest next time
   for (let k = 0; k < 4 && sbs.length; k++) supSolve(false, sbs.shift());
   if (!sbs.length) sb = null;
 }
 const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const bkt = [0, 1, 2, 3].map(() => ({a: new Int32Array(1 << 14), n: 0}));
+const bkt = Array.from({length: 16}, () => ({a: new Int32Array(1 << 14), n: 0})); // ring of 16: edge costs up to 15
 function bpush(b, i) { if (b.n === b.a.length) { const t = new Int32Array(b.a.length * 2); t.set(b.a); b.a = t; } b.a[b.n++] = i; }
 let seedI = new Int32Array(1 << 14), seedS = new Int32Array(1 << 14), seedV = new Uint16Array(1 << 14);
 const seedCnt = new Int32Array(4100), FD = [1, -1, VX, -VX, SXY, -SXY];
@@ -672,7 +701,7 @@ function supSolve(full, bb) {
       let d = SCAP;
       const X = x + bx, Y = y + by;
       if (X < 0 || X >= VX || Y < 0 || Y >= VY) { if (Y < VY) d = 0; }
-      else { const j = i + dB; if (obj[j]) d = 0; else if (vox[j] && (X < x0 || X > x1 || Y < y0 || Y > y1)) d = sup[j]; }
+      else { const j = i + dB; if (obj[j]) d = 0; else if (vox[j] && (X < x0 || X > x1 || Y < y0 || Y > y1)) d = sup[j] + (lone(x, y, z, ux, uy) ? PILLAR : 0); }
       if (d > 0 && (edge || x === x0 || x === x1)) { // neighbours outside the box carry their stored values
         for (let m = 0; m < 4; m++) {
           const nx = x + DC[m][0], ny = y + DC[m][1], nz = z + DC[m][2];
@@ -696,15 +725,15 @@ function supSolve(full, bb) {
   for (let v = 0, a = 0; v < 4100; v++) { const e = seedCnt[v]; seedCnt[v] = a; a = e; } // seedCnt[v] = start of value v
   let sp = 0;
   for (let v = 0; v < SCAP; v++) {
-    const B = bkt[v & 3], end = v + 1 < 4100 ? seedCnt[v + 1] : ns;
+    const B = bkt[v & 15], end = v + 1 < 4100 ? seedCnt[v + 1] : ns;
     for (; sp < end && sp < ns; sp++) { const i = seedS[sp]; if (sup[i] === v) bpush(B, i); }
     for (let q = 0; q < B.n; q++) {
       const i = B.a[q]; if (sup[i] !== v) continue;
       const z = (i / SXY) | 0, r = i - z * SXY, y = (r / VX) | 0, x = r - y * VX;
-      { const X = x - bx, Y = y - by; // the voxel lying on this one is carried at the same value
-        if (X >= x0 && X <= x1 && Y >= y0 && Y <= y1) { const j = i - dB; if (vox[j] && sup[j] > v) { sup[j] = v; bpush(B, j); } } }
+      { const X = x - bx, Y = y - by; // the voxel lying on this one is carried at the same value, unless it is a lone pillar
+        if (X >= x0 && X <= x1 && Y >= y0 && Y <= y1) { const j = i - dB; if (vox[j]) { const w = lone(X, Y, z, ux, uy) ? v + PILLAR : v; if (w < SCAP && sup[j] > w) { sup[j] = w; bpush(bkt[w & 15], j); } } } }
       if (v + 1 >= SCAP) continue;
-      const B1 = bkt[(v + 1) & 3];
+      const B1 = bkt[(v + 1) & 15];
       for (let m = 0; m < 4; m++) { // voxels resting diagonally on this one (arch action)
         const nx = x - DC[m][0], ny = y - DC[m][1], nz = z - DC[m][2];
         if (nx < x0 || nx > x1 || ny < y0 || ny > y1 || nz < z0 || nz > z1) continue;
@@ -715,7 +744,7 @@ function supSolve(full, bb) {
         const F = FACES[f], nx = x + F[0], ny = y + F[1], nz = z + F[2];
         if (nx < x0 || nx > x1 || ny < y0 || ny > y1 || nz < z0 || nz > z1) continue;
         const j = i + FD[f], w = v + (g && atGlass(nx, nz) ? 2 : 3);
-        if (w < SCAP && vox[j] && sup[j] > w) { sup[j] = w; bpush(bkt[w & 3], j); }
+        if (w < SCAP && vox[j] && sup[j] > w) { sup[j] = w; bpush(bkt[w & 15], j); }
       }
     }
     B.n = 0;
@@ -1097,6 +1126,10 @@ function foundNest() { // the workers have dug deep enough: the brood is carried
 }
 function addFood(type, p, mg) { const f = {type, x: p.x, y: p.y, z: p.z, mg, mesh: null}; food.push(f); return f; }
 const stepTime = (a, len) => len * VOX * 120 / ((a.queen ? 6 : a.carry || a.load ? ANT.speedLoaded : ANT.speed) * (outside(a.x, a.y, a.z) ? 1 : ANT.underground) * (a.state === 'alarm' ? 1.6 : 1));
+const CONF = (() => { const r = 1.5 / voxMM, R = Math.ceil(r), o = []; for (let z = -R; z <= R; z++) for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if ((x || y || z) && Math.hypot(x, y, z) <= r) o.push([x, y, z]); return o; })();
+function openness(a) { let f = 0; for (const o of CONF) if (antFree(a.x + o[0], a.y + o[1], a.z + o[2])) f++; return f / CONF.length; } // free share within 1.5 mm
+const CHAMBER = {rx: 7, ry: 2.2}; // brood chamber: flat, about 14 mm wide and 4-5 mm high
+const inChamber = (x, y, z) => COL.brood && Math.hypot((x - COL.brood.x) * voxMM / CHAMBER.rx, (y - COL.brood.y - 1 / voxMM) * voxMM / CHAMBER.ry) <= 1;
 function pickDigCell(a, under) {
   const r = Math.max(1, Math.round(ANT.body / voxMM)), rb = ANT.body / voxMM; let best = -1, bs = -1e9;
   for (let dz = -r; dz <= r; dz++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
@@ -1109,7 +1142,9 @@ function pickDigCell(a, under) {
     const fw = (dx * a.h.x + dy * a.h.y + dz * a.h.z) / d, dn = (dx * gX + dy * gY) / d;
     if (!under && (v >= 128 || dn < 0.3)) continue; // on the surface: only into the ground, never back into the spoil heap
     const toSite = !under && !COL.brood ? Math.hypot(x - COL.site.x, z - COL.site.z) * voxMM : 0; // founders widen one shaft, not many pits
-    if (fw < -0.2 && dn < 0.3) continue;
+    if (toSite > 1.3) continue; // the founding shaft is about 2.5 mm across
+    const cham = under && inChamber(x, y, z);
+    if (under && !cham && fw < 0.4) continue; // in a tunnel only the face she is heading into: the tunnel grows at its tip
     const s = (rb - d) * 0.8 + fw + dn * (under ? 0.6 : 1.2) + (v >= 128 ? 0.8 : 0) - toSite * 1.5 + Math.random() * 0.5;
     if (s > bs) { bs = s; best = i; }
   }
@@ -1128,7 +1163,9 @@ function placeGrain(a) {
   const p = freeSpotNear(a, true); if (!p) return false;
   const i = p.x + p.y * VX + p.z * SXY;
   // outside the spoil is a moist pellet that sticks where it is put (crater wall); it still falls if nothing carries it
-  const stick = outside(p.x, p.y, p.z) && isSolid(p.x + D0x, p.y + D0y, p.z);
+  const ux = -D0y, uy = D0x; let pocket = 0; // diagonal supports below (grains of unequal shape only lie still in a hollow)
+  for (const [ax, ay, az] of [[ux, uy, 0], [-ux, -uy, 0], [0, 0, 1], [0, 0, -1]]) if (isSolid(p.x + D0x + ax, p.y + D0y + ay, p.z + az)) pocket++;
+  const stick = outside(p.x, p.y, p.z) && isSolid(p.x + D0x, p.y + D0y, p.z) && pocket >= 3;
   vox[i] = stick && a.carry >= 128 ? a.carry - 127 : a.carry; vvx[i] = vvy[i] = 0; sup[i] = SCAP;
   if (vox[i] >= 128) lc[chunkOf(p.x, p.y, p.z)]++; else supDirty(p.x, p.y, p.z, p.x, p.y, p.z);
   touch(p.x, p.y, p.z);
@@ -1368,10 +1405,12 @@ function actWorker(a) {
       }
       let free = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) free++;
       const D = pGet(pherD, pherDt, pIdx(a.x, a.y, a.z), ANT.tauD);
-      const site = COL.brood ? a.home : COL.site, atSite = under || Math.hypot(a.x - site.x, a.z - site.z) * voxMM < 3; // on the surface they dig only at the shaft
+      const site = COL.brood ? a.home : COL.site, atSite = under || Math.hypot(a.x - site.x, a.z - site.z) * voxMM < 2; // on the surface they dig only at the shaft
       // digging concentrates where the ant is hemmed in (a tunnel tip, a narrow hole), hardly in open space:
       // that is what keeps tunnels about one body wide instead of widening into pits
-      const confine = Math.max(0.04, Math.min(1, (19 - free) / 8));
+      const op = under || !COL.brood ? openness(a) : 0.5, cham = inChamber(a.x, a.y, a.z) && mmDist(a, COL.brood) < CHAMBER.rx + 1;
+      // tip of a 2-3 mm tunnel: ~30 % open within 1.5 mm, the middle of such a tunnel ~45 %; the founding shaft is limited by its radius instead
+      const confine = cham ? 0.6 : !under ? 1 : Math.max(0, Math.min(1, (0.46 - op) / 0.15)) ** 2;
       const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * confine * COL.stim.dig / 0.25;
       if (Math.random() < rate * 0.05) { const t = pickDigCell(a, under); if (t >= 0) { a.target = t; a.state = 'dig'; return rnd(...ANT.dig); } }
       return under ? antMove(a, {down: 0.35, dig: true}) : goHome(a, {toW: 1.3, dig: true});
@@ -2019,7 +2058,7 @@ if (!simGPU) stepsIn.style.display = $('#stepslab').style.display = 'none';
 const cohIn = $('#cohin'), cohOut = $('#cohout');
 const cohText = () => cohesion + ' % · trägt ' + cohesionSpan(cohesion).toFixed(0).replace('.', ',') + ' mm frei';
 cohIn.value = cohesion; cohOut.textContent = cohText();
-cohIn.addEventListener('input', () => { applyCohesion(+cohIn.value); cohOut.textContent = cohText(); supFull = 20; try { localStorage.setItem('ameisenfarm-cohesion', cohesion); } catch (e) {} });
+cohIn.addEventListener('input', () => { applyCohesion(+cohIn.value); cohOut.textContent = cohText(); supFull = 20; try { localStorage.setItem('ameisenfarm-cohesion-v2', cohesion); } catch (e) {} });
 stepsIn.addEventListener('input', () => { gpuSteps = +stepsIn.value; stepsOut.textContent = gpuSteps; try { localStorage.setItem('ameisenfarm-gpu-steps', gpuSteps); } catch (e) {} });
 function applyDev() {
   const mm = +voxSel.value, mode = simSel.value;
@@ -2092,7 +2131,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, pherH, pherB, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyCohesion, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {get conN() { return conN; }, consolidate, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, pherH, pherB, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, applyCohesion, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>

@@ -59,6 +59,7 @@ Ameise als Modell mit Körper (Dreifußgang-Animation). Offene Punkte der Expert
 - Performance: InstancedMesh für Kolonie-Objekte, Zwischenspeicher in `antMove`, Raster statt O(n)-Suchen, `supSolveDirty` ins Zeitbudget, `queenField` speicherschonender.
 
 ## Hinweise
+- Performance-Abwägungen (spürbare Mehrkosten gegen Realismus/Optik) mit dem Nutzer absprechen, bevor sie festgelegt werden: Messwert und Alternativen nennen.
 - Jede Änderung am Ameisenverhalten vom Projekt-Agenten `ameisen-experte` (`.claude/agents/ameisen-experte.md`) biologisch gegenprüfen lassen, bevor sie veröffentlicht wird.
 - Jede Änderung an Rendering, Simulation oder Ameisen-Schleife vom Projekt-Agenten `echtzeit-3d-experte` (`.claude/agents/echtzeit-3d-experte.md`) auf Performance (vor allem Handy) prüfen lassen.
 - Vor jeder Veröffentlichung im Browser prüfen: Sandmenge bleibt erhalten, beide Puffer identisch, keine schwebenden Körner.
