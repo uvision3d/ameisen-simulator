@@ -7,7 +7,8 @@ Interaktives 3D-Ameisenterrarium in einer einzigen Datei: `index.html` (three.js
 Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B1VZsFo (Slug `49b36ffa-079c-451d-8132-cecf9916d9a2`).
 
 ## Aufbau von index.html
-- Szene: ein durchgehender Acrylbehälter (12 cm breit, 1,5 cm Innentiefe), weißer Deckel, Luftpflanze, Lavastein. 1 Einheit = 120 mm.
+- Szene: ein durchgehender Acrylbehälter (12 cm breit, ca. 18 cm hoch, 1,5 cm Innentiefe), weißer Deckel, Luftpflanze, Lavastein. 1 Einheit = 120 mm.
+- Sand startet als glatte, feste Füllung ohne Kammern oder Tunnel und ohne lose Körner (nichts rieselt beim Start). Die Kolonie gräbt ihr Nest selbst.
 - Sand: ein 3D-Voxelgitter vom Boden bis zur Oberfläche der oberen Kammer, darüber Luft. Voxelcode: 0 leer, 1–127 fest (+Farbton), 128–255 lose (+Farbton).
 - Rendering: Box mit `MeshStandardMaterial` + `onBeforeCompile`; der Fragment-Shader raymarcht (DDA) durch das Gitter, berechnet Normalen, AO, Sonnenschatten und schreibt die echte Tiefe (`gl_FragDepth`).
 - Simulation GPU (vorerst deaktiviert, Code bleibt erhalten; kennt weder Tragfähigkeit noch Körper): Gitter als 2D-Atlas (z-Schichten gekachelt) in zwei Ping-Pong-Rendertargets. Block-Automat 2×2×2 (Margolus, wechselnder Versatz); Körner setzen sich in Schwerkraftrichtung, seitliches Abrutschen mit Wahrscheinlichkeit (Haftreibung). Aktivitätsmaske pro 8³-Bereich überspringt ruhende Bereiche (`discard`, `renderer.autoClear = false` ist dafür nötig). Pinsel-Änderungen werden in zwei aufeinanderfolgenden Schritten angewendet, damit beide Puffer synchron bleiben. Abfragen (Zielen, Sandhöhe unter Stein/Pflanze) laufen über einen kleinen Query-Pass mit asynchronem Readback.
@@ -19,7 +20,14 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
 - Debug-/Erweiterungs-Hook: `window.terrarium` (Gitter, `sup`, `obj`, Körper, Solver, Schwerkraft).
 
 - Ameisenkolonie (Punktmodell, Lasius niger bei ~24 °C; `ants`, `brood`, `food`, `COL`, Parameter `ANT`/`BIO`):
-  - Start auf der Oberfläche neben dem Eingang: Königin, 8 Arbeiterinnen, Brutpaket, Honigtropfen, totes Insekt. `queenField` sucht per Breitensuche die tiefste geräumige erreichbare Kammer (= Nistplatz der Kundschafterinnen). Arbeiterinnen tragen die Brut sofort ein, die Königin folgt.
+  - Start auf der Oberfläche an der Startstelle `entrance` (ein Drittel von links, nahe der Frontscheibe): Königin, 8 Arbeiterinnen, Brutpaket, Honigtropfen, totes Insekt.
+  - Gründung: Die Arbeiterinnen graben gemeinsam einen Schacht an `COL.site`, die Königin wartet bei der Brut.
+    - Gegraben wird vor allem dort, wo die Ameise eingeengt ist (Tunnelspitze), deshalb bleiben Gänge schmal.
+    - Aushub wird 6–18 mm vom Loch als festes Kügelchen abgelegt (Kraterwall).
+    - Alle 10 min prüft `foundNest`/`queenField` (Breitensuche), ob eine erreichbare Stelle ≥ 15 mm tief mit etwas Raum existiert. Dann wird die Brut eingetragen, und die Königin folgt.
+  - Unter der Erde = Sand darüber oder tiefer als 4 mm unter der Oberfläche (`outside`).
+  - Eingemauerte Ameise schiebt sich durch den Sand nach oben (Korn und Ameise tauschen den Platz, Masse bleibt).
+  - Werkzeug „+ Ameise“: Tippen setzt eine Arbeiterin ab, in einen Tunnel vor der Scheibe oder auf die Oberfläche über der getippten Stelle (`dropAnt`).
   - Jede Ameise läuft auf eigener Uhr (`a.t`). Die Kolonieuhr folgt der langsamsten. Die Arbeit pro Frame ist zeitbegrenzt (5 ms Desktop / 3 ms Handy). `effScale` zeigt die erreichte Raffung.
   - Bewegung nur durch freie Zellen (`passable`, kein Diagonal-Durchschlüpfen). Abgebissen werden nur freiliegende Körner (`pickDigCell`).
   - Felder auf ~1-mm-Raster:
