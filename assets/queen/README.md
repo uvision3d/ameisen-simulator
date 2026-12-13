@@ -6,12 +6,15 @@ in Blender 4.5 modelliert, texturiert, geriggt und animiert. Gedacht für die th
 
 | Datei | Inhalt |
 |---|---|
-| `queen.glb` | Mesh + Skelett + 4 Animationen, Texturen eingebettet (1,82 MB) |
+| `queen.glb` | Quelle: Mesh + Skelett + 4 Animationen, Texturen eingebettet (1,82 MB) |
+| `queen_lod0.glb` | Nahansicht: wie `queen.glb`, Texturen 1024² als WebP (1,72 MB) |
+| `queen_lod1.glb` | Normalansicht (Spiel-Asset): 4 132 Dreiecke, 37 Knochen, Texturen 512² WebP, meshopt-komprimiert (360 KB) |
+| `queen_lod1.blend` | Blender-Szene der LOD1 (Objekte `Queen`, `Queen_Rig` wie in der Quelle, Aktionen idle/walk/groom/lay) |
 | `queen.blend` | Blender-Szene (Objekte `Queen`, `Queen_Rig`, Aktionen idle/walk/groom/lay als NLA-Spuren, prozedurales Ausgangsmaterial `Queen_Procedural` mit Fake-User) |
-| `textures/` | gebackene PBR-Texturen 1024² (JPEG): `queen_basecolor`, `queen_normal` (Tangentenraum, OpenGL/+Y), `queen_orm` (R = AO, G = Roughness, B = Metallic 0) |
+| `textures/` | gebackene PBR-Texturen 1024² (JPEG): `queen_basecolor`, `queen_normal` (Tangentenraum, OpenGL/+Y), `queen_orm` (R = AO, G = Roughness, B = Metallic 0); dazu die WebP-Fassungen `queen_lod0_*.webp` (1024²) und `queen_lod1_*.webp` (512², vom Hochpoly gebacken) |
 | `scripts/` | reproduzierbarer Aufbau (siehe unten) |
-| `renders/` | Prüfbilder (Workbench, Ton-Farbe, ortho Vorder-/Seiten-/Draufsicht, 3/4, Kopf, Gaster, Beine, Strigilis, Gasterspitze…), je Animation ein Kontaktbogen `anim_<clip>.png`, zwei EEVEE-Schaubilder mit Texturen `showcase_q34.jpg`, `showcase_head.jpg` |
-| `checks/` | Prüfberichte (Mesh, Animation, glb) |
+| `renders/` | Prüfbilder (Workbench, Ton-Farbe, ortho Vorder-/Seiten-/Draufsicht, 3/4, Kopf, Gaster, Beine, Strigilis, Gasterspitze…), je Animation ein Kontaktbogen `anim_<clip>.png`, zwei EEVEE-Schaubilder mit Texturen `showcase_q34.jpg`, `showcase_head.jpg`. LOD1: dieselben Ansichten als `lod1_*.png`, Kontaktbögen `lod1_anim_<clip>.png`, Vergleich LOD0/LOD1 `lod_compare.png` |
+| `checks/` | Prüfberichte (Mesh, Animation, glb), für die LODs `check_report_lod1*.json`, `check_glb_lod0.txt`, `check_glb_lod1.txt` |
 
 ## Maßstab und Ausrichtung
 
@@ -110,6 +113,139 @@ Hinweise:
 - Für viele Königinnen gleichzeitig (selten nötig) `SkeletonUtils.clone(gltf.scene)` verwenden.
 - Material: `MeshStandardMaterial` mit map, normalMap, roughnessMap/metalnessMap und aoMap (alle aus dem
   glb). Für das Handy lässt sich die Normal-Map weglassen; den Unterschied sieht man nur in der Nahansicht.
+
+## LOD-Stufen für die Web-App
+
+`queen.glb` bleibt die Quelle. Für die App gibt es zwei daraus abgeleitete Stufen mit **gleicher
+Ausrichtung, gleichen Einheiten (Meter, vorne +Z, oben +Y, Ursprung am Boden) und gleichen Clip-Namen**
+(`idle`, `walk`, `groom`, `lay`, gleiche Längen):
+
+| | `queen_lod0.glb` (Nahansicht) | `queen_lod1.glb` (Normalansicht, 20–80 px) |
+|---|---|---|
+| Größe | 1 715 232 B (1,72 MB) | 360 276 B (352 KB), Ziel ≤ 400 KB |
+| Dreiecke / Vertices | 22 672 / 18 851 | 4 132 / 3 764 |
+| Knochen | 48 | 37 |
+| Texturen | 1024² WebP (Farbe 157 KB, ORM 234 KB, Normal 116 KB) | 512² WebP (Farbe 20 KB, ORM 33 KB, Normal 52 KB) |
+| Kompression | `KHR_mesh_quantization` | `EXT_meshopt_compression` + `KHR_mesh_quantization` |
+| benötigte Erweiterungen | `EXT_texture_webp`, `KHR_mesh_quantization` | zusätzlich `EXT_meshopt_compression` (MeshoptDecoder) |
+| Ladezeit (Chromium, lokal) | ca. 530 ms | ca. 35 ms |
+
+### LOD1 im Detail
+
+- Gleiche Anatomie und Maße wie die Quelle (Kopfbreite 1,93 mm, Mesosoma 3,16 mm, Gaster 3,71 × 3,00 mm,
+  Länge 8,91 mm), aber mit weniger Unterteilungen. 46 geschlossene Teile.
+- Weggelassen: Borsten, Ocellen, Fühlergruben-Wülste, Stirnleisten, Radicula, Flügelnarben, Tibiasporne,
+  Strigilis und Kämme, Klauen, Relief der Gasterbänder. Die Mandibeln haben 3 statt 8 Zähne.
+- Die Fühler bestehen aus Scapus und 2 Geißelrohren. Die Gliederung der Geißel steckt nur in der Textur.
+  Jeder Tarsus ist ein einziges, leicht geknicktes Rohr.
+- Farbe, Normal-Map und ORM sind vom Hochpoly-Modell auf das LOD1-Mesh gebacken (selected-to-active,
+  1024² gebacken, auf 512² verkleinert). Die Normal-Map enthält also auch die Form der weggelassenen
+  Details und die Pubeszenz.
+
+Skelett LOD1 (37 Knochen), Zuordnung zur Quelle:
+
+```
+mesosoma
+├─ head
+│  ├─ mandible_L, mandible_R
+│  ├─ scape_L → funiculus1_L (= funiculus1+2) → funiculus2_L (= funiculus3+4)
+│  └─ scape_R → funiculus1_R → funiculus2_R
+├─ petiole → gaster1 → gaster2 (= gaster2+3)
+└─ je Bein L1 R1 L2 R2 L3 R3: coxa_XX → femur_XX → tibia_XX → tarsus_XX (= tarsus1+2)
+```
+
+Weiter auf ~30 Knochen ginge nur, wenn Beinglieder zusammengelegt würden (z. B. Coxa + Femur). Dann
+wären die Beinglieder nicht mehr einzeln beweglich, deshalb bleiben es 37.
+
+Die Clips wurden auf dieses Skelett übertragen: Jeder LOD1-Knochen folgt dem ersten zugehörigen
+Quellknochen. Zusammengelegte Ketten werden so gedreht, dass ihr Ende auf das Ende der Quellkette zeigt.
+Größte Abweichung am Kettenende: idle 0,012 mm, walk 0,003 mm, groom 0,004 mm, lay 0,015 mm.
+
+**Die Skelette der beiden Stufen sind verschieden.** Clips lassen sich nicht zwischen LOD0 und LOD1
+austauschen. Jede Stufe nimmt ihre eigenen `gltf.animations`. Weil die Namen gleich sind, bleibt der
+Mixer-Code derselbe.
+
+### Laden (three.js r169) mit MeshoptDecoder
+
+```js
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);   // nötig für queen_lod1.glb (EXT_meshopt_compression)
+
+async function loadQueen(url) {
+  const gltf = await loader.loadAsync(url);
+  const root = gltf.scene;                  // vorne = +Z, oben = +Y, Meter
+  root.scale.setScalar(1 / 0.120);         // App: 1 Einheit = 120 mm
+  root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  const mixer = new THREE.AnimationMixer(root);
+  const actions = Object.fromEntries(gltf.animations.map(c => [c.name, mixer.clipAction(c)]));
+  return { root, mixer, actions };          // actions.idle, .walk, .groom, .lay
+}
+
+const lod1 = await loadQueen('assets/queen/queen_lod1.glb');   // sofort, klein
+scene.add(lod1.root);
+lod1.actions.idle.play();
+// in der Render-Schleife: lod1.mixer.update(dt);
+```
+
+Umschalten auf die Nahansicht (Vorschlag): LOD0 erst bei Bedarf nachladen, z. B. wenn die Königin auf dem
+Bildschirm größer als etwa 150 px ist. Beide Stufen bekommen denselben Zustand (Clip-Name, `time`,
+`timeScale`) und dieselbe Transformation. Es ist immer nur eine sichtbar, nur deren Mixer läuft.
+`THREE.LOD` geht auch, braucht aber dann zwei Mixer.
+
+```js
+function syncLod(from, to, clipName) {
+  const a = from.actions[clipName], b = to.actions[clipName];
+  b.reset().play(); b.time = a.time; b.timeScale = a.timeScale;
+  to.root.position.copy(from.root.position); to.root.quaternion.copy(from.root.quaternion);
+  from.root.visible = false; to.root.visible = true;
+}
+```
+
+### LOD-Stufen neu erzeugen
+
+```sh
+cd assets/queen
+blender -b queen.blend --factory-startup -P scripts/build_lod0.py   # WebP 1024² + queen_lod0.glb (ändert queen.blend nicht)
+blender -b queen.blend --factory-startup -P scripts/build_lod1.py   # LOD1-Mesh/Rig, Backen, Retarget,
+#   queen_lod1.blend, rohes glb in $QUEEN_TMP, dann scripts/optimize_lod1.sh (prune + meshopt) -> queen_lod1.glb
+#   Option: LOD1_UV_ANGLE (Standard 78, Winkel für Smart-UV-Project)
+blender -b queen_lod1.blend --factory-startup -P scripts/render_views.py -- prefix=lod1_ views=front,side,top,q34
+sh scripts/render_anims.sh queen_lod1.blend lod1_                   # Kontaktbögen lod1_anim_<clip>.png
+blender -b queen_lod1.blend --factory-startup -P scripts/check_model.py -- anim joints
+node scripts/check_glb.mjs queen_lod1.glb <node_modules> 409600      # Größengrenze in Byte
+node scripts/check_glb.mjs queen_lod0.glb <node_modules>
+```
+
+`anatomy.set_lod1()` schaltet die vereinfachte Anatomie ein (`qlib.LOD_ON`, Unterteilung pro Teil über
+`lod=(nv, Ringe)`). Ohne diesen Aufruf entsteht unverändert das Hochpoly-Modell.
+
+### Prüfergebnisse LOD
+
+- LOD1, Mesh: 0 Fehler, 0 Warnungen. 46 geschlossene, manifold Teile, keine Löcher, keine umgedrehten
+  Normalen. Der Kontaktgraph ist zusammenhängend (47 Kontaktpaare), es schwebt nichts. Der Schwerpunkt
+  liegt im Stützpolygon.
+- LOD1, Animationen: In allen Clips keine Durchdringungen, Schleifennaht 0 mm, tiefster Punkt +0,009 mm.
+  Gelenke sinken höchstens 0,024 mm ein (groom, Tibia/Tarsus L1). Der gewollte Kontakt Fühler/Vorderbein
+  in `groom` ist höchstens 0,027 mm tief.
+- glb (beide): Khronos-Validator 0 Fehler, 1 Warnung (`NODE_SKINNED_MESH_NON_ROOT`, wie bei der Quelle).
+  Beide laden in three.js r169 mit GLTFLoader + MeshoptDecoder, in Node und in Chromium. Es gibt alle 4 Clips,
+  alle Maps und Tangenten, vorne ist +Z. Die tiefsten Punkte liegen bei LOD0 auf −0,003 mm, bei LOD1 auf +0,008 mm.
+- `renders/lod_compare.png`: LOD0 und LOD1 nebeneinander, groß und in ca. 60 px Größe (1:1 und 4× vergrößert).
+  Bei 60 px sind beide praktisch gleich.
+
+### Schwächen LOD1
+
+- In der Nahansicht sind die Umrisse von Gaster und Beinen leicht facettiert. Dafür ist LOD0 gedacht.
+- Die Füße schweben 0,009 mm über dem Boden, weil die Klauen fehlen. Das ist weniger als ein Pixel.
+- Der Fühler ist ein gerades Rohr. Der Kontakt beim Putzen ist deshalb mit bis zu 0,027 mm etwas tiefer
+  als in der Quelle (0,012 mm).
+- Die Textur nutzt nur ca. 41 % der UV-Fläche (viele kleine Teile, großzügige Ränder gegen Mip-Bluten).
+- Ein Tarsus ist ein starres Rohr. In `walk` und `groom` ist die Fußhaltung deshalb eine Näherung
+  (Abweichung am Fußende ≤ 0,015 mm).
 
 ## Aufbau neu erzeugen
 

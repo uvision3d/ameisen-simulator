@@ -1,0 +1,48 @@
+{
+ "errors": [],
+ "warnings": [],
+ "info": {
+  "verts": 2158,
+  "faces": 2384,
+  "triangles": 4132,
+  "islands": 46,
+  "flipped_islands": 0,
+  "bones": 37,
+  "rest_contact_pairs": 47,
+  "lod": 1,
+  "head_width_mm(with eyes)": 1.927,
+  "head_capsule_width_mm": 1.849,
+  "head_length_mm": 1.607,
+  "mesosoma_length_mm": 3.16,
+  "mesosoma_width_mm": 1.727,
+  "mesosoma_height_mm": 1.785,
+  "gaster_length_mm": 3.705,
+  "gaster_width_mm": 3.0,
+  "gaster_height_mm": 2.28,
+  "total_length_mandible_to_gaster_mm": 8.905,
+  "overall_bbox_mm": [
+   -4.15,
+   -6.67,
+   0.01,
+   4.14,
+   4.57,
+   2.65
+  ],
+  "min_z_mm": 0.0089,
+  "min_z_gaster": 0.37,
+  "min_z_mesosoma": 0.753,
+  "min_z_head_capsule": 0.849,
+  "min_z_flagellomere": 0.386,
+  "foot_min_z_L1": 0.0089,
+  "foot_min_z_L2": 0.0091,
+  "foot_min_z_L3": 0.0092,
+  "foot_min_z_R1": 0.0089,
+  "foot_min_z_R2": 0.0091,
+  "foot_min_z_R3": 0.0092,
+  "centre_of_mass_mm": [
+   -0.0,
+   1.154,
+   1.445
+  ]
+ }
+}

@@ -1,5 +1,6 @@
 // Check queen.glb with the Khronos glTF validator and three.js (GLTFLoader + AnimationMixer) in Node.
-// Usage: node check_glb.mjs <queen.glb> [node_modules dir containing three + gltf-validator]
+// Usage: node check_glb.mjs <queen.glb> [node_modules dir containing three + gltf-validator] [max bytes, default 2 MiB]
+// Meshopt-compressed files (queen_lod1.glb) are decoded with three's MeshoptDecoder.
 // (packages: npm i three@0.169.0 gltf-validator  -- in any folder, pass its node_modules path)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +11,8 @@ const nm = process.argv[3] || path.resolve('node_modules');
 const imp = (p) => import(pathToFileURL(path.join(nm, p)).href);
 const THREE = await imp('three/build/three.module.js');
 const { GLTFLoader } = await imp('three/examples/jsm/loaders/GLTFLoader.js');
+const { MeshoptDecoder } = await imp('three/examples/jsm/libs/meshopt_decoder.module.js');
+const maxBytes = +(process.argv[4] || 2 * 1024 * 1024);
 const vmod = await imp('gltf-validator/index.js');
 const validator = vmod.default ?? vmod;
 
@@ -36,9 +39,12 @@ for (const k of ['baseColorTexture', 'metallicRoughnessTexture', 'normalTexture'
 
 // ---- three.js
 globalThis.self = globalThis;   // GLTFLoader expects a browser-ish global; textures are skipped in Node
+// EXT_texture_webp support probe: pretend the (browser) decoder works; image decoding itself is skipped in Node
+if (!globalThis.Image) globalThis.Image = class { set src(v) { setTimeout(() => { this.height = 1; this.onload && this.onload(); }); } };
 const origErr = console.error; let texErr = 0;
 console.error = (...a) => { if (String(a[0]).includes('texture')) { texErr++; return; } origErr(...a); };
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 const gltf = await new Promise((res, rej) => loader.parse(ab, '', res, rej));
 console.error = origErr;
@@ -77,13 +83,14 @@ out.bind_box_mm = { min: rest.min.toArray().map(mm), max: rest.max.toArray().map
 // orientation: mandibles in front (+Z), gaster behind (-Z), up = +Y
 const bone = (n) => skinned.skeleton.bones.find(b => b.name === n);
 const wp = (n) => bone(n).getWorldPosition(new THREE.Vector3());
-const headZ = wp('mandible_L').z, gasterZ = wp('gaster3').z;
+const headZ = wp('mandible_L').z, gasterZ = wp(bone('gaster3') ? 'gaster3' : 'gaster2').z;
 out.forward_axis = headZ > gasterZ ? '+Z' : '-Z';
 if (headZ <= gasterZ) fail('head does not point to +Z');
 if (wp('scape_L').x <= 0) fail('left antenna is not on +X');
 const len = rest.max.z - rest.min.z;
 if (rest.min.y < -0.000005) fail('bind pose below ground: ' + mm(rest.min.y));
-if (buf.length > 2 * 1024 * 1024) fail('file larger than 2 MB');
+if (buf.length > maxBytes) fail(`file larger than ${maxBytes} bytes`);
+out.max_bytes = maxBytes;
 
 // ---- animations: ground, loop seam, finite values
 const mixer = new THREE.AnimationMixer(scene);

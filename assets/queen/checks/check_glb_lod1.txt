@@ -1,0 +1,189 @@
+{
+ "file": "queen_lod1.glb",
+ "bytes": 360276,
+ "errors": [],
+ "warnings": [],
+ "validator": {
+  "errors": 0,
+  "warnings": 1,
+  "infos": 1,
+  "messages": [
+   "NODE_SKINNED_MESH_NON_ROOT: Node with a skinned mesh is not root. Parent transforms will not affect a skinned mesh. @ /nodes/37"
+  ]
+ },
+ "gltf_material": {
+  "name": "Queen_Cuticle",
+  "baseColorTexture": true,
+  "metallicRoughnessTexture": true,
+  "normalTexture": true,
+  "occlusionTexture": true,
+  "images": [
+   "queen_lod1_normal (image/webp, 53086 B)",
+   "queen_lod1_orm (image/webp, 33954 B)",
+   "queen_lod1_basecolor (image/webp, 19984 B)"
+  ]
+ },
+ "extensionsUsed": [
+  "EXT_meshopt_compression",
+  "EXT_texture_webp",
+  "KHR_mesh_quantization"
+ ],
+ "triangles": 4132,
+ "vertices": 3764,
+ "bones": [
+  "mesosoma",
+  "head",
+  "mandible_L",
+  "mandible_R",
+  "scape_L",
+  "funiculus1_L",
+  "funiculus2_L",
+  "scape_R",
+  "funiculus1_R",
+  "funiculus2_R",
+  "petiole",
+  "gaster1",
+  "gaster2",
+  "coxa_L1",
+  "femur_L1",
+  "tibia_L1",
+  "tarsus_L1",
+  "coxa_R1",
+  "femur_R1",
+  "tibia_R1",
+  "tarsus_R1",
+  "coxa_L2",
+  "femur_L2",
+  "tibia_L2",
+  "tarsus_L2",
+  "coxa_R2",
+  "femur_R2",
+  "tibia_R2",
+  "tarsus_R2",
+  "coxa_L3",
+  "femur_L3",
+  "tibia_L3",
+  "tarsus_L3",
+  "coxa_R3",
+  "femur_R3",
+  "tibia_R3",
+  "tarsus_R3"
+ ],
+ "clips": [
+  {
+   "name": "groom",
+   "duration": 3,
+   "tracks": 44
+  },
+  {
+   "name": "idle",
+   "duration": 5,
+   "tracks": 44
+  },
+  {
+   "name": "lay",
+   "duration": 4,
+   "tracks": 42
+  },
+  {
+   "name": "walk",
+   "duration": 0.5,
+   "tracks": 42
+  }
+ ],
+ "material": {
+  "name": "Queen_Cuticle",
+  "type": "MeshStandardMaterial",
+  "maps": []
+ },
+ "attributes": {
+  "skinIndex": "Uint8Array",
+  "position": "Int16Array (normalized)",
+  "normal": "Int16Array (normalized)",
+  "uv": "Uint16Array (normalized)",
+  "tangent": "Int16Array (normalized)",
+  "skinWeight": "Uint8Array (normalized)"
+ },
+ "bind_box_mm": {
+  "min": [
+   -4.148,
+   0.009,
+   -4.565
+  ],
+  "max": [
+   4.138,
+   2.65,
+   6.67
+  ]
+ },
+ "forward_axis": "+Z",
+ "max_bytes": 409600,
+ "anim": {
+  "groom": {
+   "duration": 3,
+   "min_y_mm": 0.009,
+   "lowest": {
+    "t": 0,
+    "vertex": 2217,
+    "pos_mm": [
+     2.625,
+     0.009,
+     4.309
+    ]
+   },
+   "loop_seam_deg": 0.043,
+   "loop_seam_mm": 0,
+   "finite": true
+  },
+  "idle": {
+   "duration": 5,
+   "min_y_mm": 0.009,
+   "lowest": {
+    "t": 3.467,
+    "vertex": 2551,
+    "pos_mm": [
+     -2.769,
+     0.009,
+     4.153
+    ]
+   },
+   "loop_seam_deg": 0.041,
+   "loop_seam_mm": 0,
+   "finite": true
+  },
+  "lay": {
+   "duration": 4,
+   "min_y_mm": 0.008,
+   "lowest": {
+    "t": 1.233,
+    "vertex": 2217,
+    "pos_mm": [
+     2.752,
+     0.008,
+     4.171
+    ]
+   },
+   "loop_seam_deg": 0.043,
+   "loop_seam_mm": 0,
+   "finite": true
+  },
+  "walk": {
+   "duration": 0.5,
+   "min_y_mm": 0.008,
+   "lowest": {
+    "t": 0.267,
+    "vertex": 2217,
+    "pos_mm": [
+     2.752,
+     0.008,
+     3.044
+    ]
+   },
+   "loop_seam_deg": 0.043,
+   "loop_seam_mm": 0,
+   "finite": true
+  }
+ },
+ "length_mm": 11.235
+}
+OK

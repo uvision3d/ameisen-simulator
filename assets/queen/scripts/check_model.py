@@ -187,6 +187,8 @@ def bbox_of(prefixes):
     return c.min(0) * mm, c.max(0) * mm
 
 
+LOD1 = any(m['name'].startswith('tarsus_') for m in meta)     # low-poly game asset (queen_lod1.blend)
+info('lod', 1 if LOD1 else 0)
 hmin, hmax = bbox_of(('head_capsule',))
 emin, emax = bbox_of(('eye_',))
 mmin, mmax = bbox_of(('mesosoma',))
@@ -220,9 +222,10 @@ for prefix, minclear in (('gaster', 0.15), ('mesosoma', 0.4), ('head_capsule', 0
         err('%s too low: %.3f mm < %.2f' % (prefix, lo[2], minclear))
     info('min_z_' + prefix, round(lo[2], 3))
 for leg in ('L1', 'L2', 'L3', 'R1', 'R2', 'R3'):
-    lo, hi = bbox_of(('claw_' + leg,))
-    if lo[2] > 0.02:
-        err('leg %s claws do not reach the ground (%.3f mm)' % (leg, lo[2]))
+    lo, hi = bbox_of(('tarsus_' + leg,) if LOD1 else ('claw_' + leg,))
+    if lo[2] > (0.06 if LOD1 else 0.02):     # LOD1 has no claws: the tarsus tube must be near the ground
+        err('leg %s foot does not reach the ground (%.3f mm)' % (leg, lo[2]))
+    info('foot_min_z_' + leg, round(lo[2], 4))
 # support polygon: centre of mass (approx: volume-weighted island centroids) inside the feet hull
 tot = 0; cm = np.zeros(3)
 for i, m in enumerate(meta):
@@ -231,7 +234,12 @@ for i, m in enumerate(meta):
 cm /= tot
 feet = []
 for leg in ('L1', 'L2', 'L3', 'R3', 'R2', 'R1'):
-    lo, hi = bbox_of(('tarsomere5_' + leg,))
+    lo, hi = bbox_of(('tarsus_' + leg,) if LOD1 else ('tarsomere5_' + leg,))
+    if LOD1:
+        idx = [i for i, m in enumerate(meta) if m['name'] == 'tarsus_' + leg][0]
+        c = co[meta[idx]['start']:meta[idx]['start'] + meta[idx]['count']]
+        tip = c[np.argmax(np.linalg.norm(c[:, :2], axis=1))] * mm      # outermost point = tip
+        lo = hi = tip
     feet.append(((lo + hi) / 2)[:2])
 info('centre_of_mass_mm', [round(x, 3) for x in cm * mm])
 
@@ -377,8 +385,10 @@ if OPT.get('anim'):
         print('   max depth %.4f mm, intended strigil contacts %d (max %.4f mm)' % (maxdep, len(contact), max(contact.values() or [0])))
         if hard:
             err('%s: %d intersecting island pairs (max depth %.4f mm)' % (act.name, len(hard), max(hard.values())))
-        if contact and max(contact.values()) > 0.02:
-            err('%s: antenna/strigil contact deeper than 0.02 mm (%.4f)' % (act.name, max(contact.values())))
+        # intended contact antenna <-> strigil; LOD1 (straight merged funiculus tube, hexagonal leg) 0.03 mm
+        clim = 0.03 if LOD1 else 0.02
+        if contact and max(contact.values()) > clim:
+            err('%s: antenna/strigil contact deeper than %.2f mm (%.4f)' % (act.name, clim, max(contact.values())))
         res[act.name]['contact_depth_mm'] = contact
         res[act.name]['penetrations'] = hard
         if minz < -0.005:
@@ -388,6 +398,6 @@ if OPT.get('anim'):
     report['animations'] = res
 
 os.makedirs(os.path.join(ROOT, 'checks'), exist_ok=True)
-with open(os.path.join(ROOT, 'checks', 'check_report%s.json' % ('_anim' if OPT.get('anim') else '')), 'w') as fh:
+with open(os.path.join(ROOT, 'checks', 'check_report%s%s.json' % ('_lod1' if LOD1 else '', '_anim' if OPT.get('anim') else '')), 'w') as fh:
     json.dump(report, fh, indent=1)
 print('SUMMARY errors=%d warnings=%d' % (len(report['errors']), len(report['warnings'])))

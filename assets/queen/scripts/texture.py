@@ -184,12 +184,12 @@ def part_class(name, kind):
         return 'antenna'
     if name.startswith('gaster'):
         return 'gaster'
-    if name.startswith(('coxa', 'trochanter', 'femur', 'tibia', 'basitarsus', 'tarsomere', 'claw', 'strigil', 'tibial')):
+    if name.startswith(('coxa', 'trochanter', 'femur', 'tibia', 'basitarsus', 'tarsomere', 'tarsus', 'claw', 'strigil', 'tibial')):
         return 'leg'
     return 'body'
 
 
-def unwrap(mesh):
+def unwrap(mesh, pack_margin=0.004, angle=60):
     bpy.ops.object.select_all(action='DESELECT')
     mesh.select_set(True)
     bpy.context.view_layer.objects.active = mesh
@@ -198,7 +198,7 @@ def unwrap(mesh):
         me.uv_layers.new(name='UVMap')
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0, area_weight=0.0,
+    bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=0.0, area_weight=0.0,
                              correct_aspect=True, scale_to_bounds=False)
     bpy.ops.uv.average_islands_scale()
     bm = bmesh.from_edit_mesh(me)
@@ -217,7 +217,7 @@ def unwrap(mesh):
     bmesh.update_edit_mesh(me)
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(rotate=True, margin=0.004, margin_method='FRACTION', shape_method='CONCAVE')
+    bpy.ops.uv.pack_islands(rotate=True, margin=pack_margin, margin_method='FRACTION', shape_method='CONCAVE')
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
@@ -314,8 +314,10 @@ def gltf_settings_group():
     return g
 
 
-def gltf_material(mesh, paths):
-    mat = bpy.data.materials.get('Queen_Cuticle') or bpy.data.materials.new('Queen_Cuticle')
+def gltf_material(mesh, paths, name='Queen_Cuticle'):
+    """glTF-ready material; paths maps the keys queen_basecolor.jpg / queen_orm.jpg /
+    queen_normal.jpg to image files (any format Blender reads)"""
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()

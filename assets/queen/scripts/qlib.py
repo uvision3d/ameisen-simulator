@@ -121,9 +121,27 @@ class Part:
         return (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
 
 
-def grid_solid(f, us, nv, v_offset=0.0):
+LOD_ON = False      # set by the LOD1 build: grid resolutions come from the per-part 'lod' argument
+
+
+def lod_us(us, nr):
+    """pick nr interior rings (plus both poles) evenly by index from the list us"""
+    n = len(us) - 1
+    if nr + 1 >= n:
+        return list(us)
+    idx = sorted(set(round(i * n / (nr + 1)) for i in range(nr + 2)))
+    return [us[i] for i in idx]
+
+
+def grid_solid(f, us, nv, v_offset=0.0, lod=None):
     """Closed surface from a function f(u, v)->Vector, u in [0,1] pole..pole,
-    v in [0, 2pi). us: increasing list incl. 0 and 1. Returns verts, faces, params."""
+    v in [0, 2pi). us: increasing list incl. 0 and 1. Returns verts, faces, params.
+    lod=(nv, rings) replaces the resolution when LOD_ON is set (low-poly build)."""
+    if LOD_ON:
+        if lod is None:
+            lod = (max(4, round(nv * 0.5)), max(2, round((len(us) - 2) * 0.4)))
+        nv = lod[0]
+        us = lod_us(us, lod[1])
     verts, params = [], []
     verts.append(Vector(f(us[0], 0.0))); params.append((us[0], 0.0))
     rings = us[1:-1]
@@ -177,7 +195,7 @@ def frame_from_axis(origin, axis, up=Vector((0, 0, 1))):
 
 
 def segment(name, p0, p1, radius_fn, bone, nv=10, nu=10, up=Vector((0, 0, 1)), flat=1.0,
-            ext0=0.0, ext1=0.0, bend=None, mask=(0, 0, 0, 0), sq=2.0, us=None):
+            ext0=0.0, ext1=0.0, bend=None, mask=(0, 0, 0, 0), sq=2.0, us=None, lod=None):
     """Lofted closed tube from p0 to p1 (mm). radius_fn(t)->r for t in [0,1] along
     the extended length (ext0 before p0, ext1 after p1). flat: ratio of the
     'up' radius to the side radius. bend(t)->(dx, dz) local offsets (mm)."""
@@ -199,12 +217,12 @@ def segment(name, p0, p1, radius_fn, bone, nv=10, nu=10, up=Vector((0, 0, 1)), f
 
     if us is None:
         us = uspace(nu, ends=0.35)
-    verts, faces, params = grid_solid(f, us, nv)
+    verts, faces, params = grid_solid(f, us, nv, lod=lod)
     verts = [M @ v for v in verts]
     return Part(name, verts, faces, bone=bone, kind='segment').set_mask(mask)
 
 
-def ellipsoid(name, center, radii, bone, M=None, nu=10, nv=12, noise=None, mask=(0, 0, 0, 0)):
+def ellipsoid(name, center, radii, bone, M=None, nu=10, nv=12, noise=None, mask=(0, 0, 0, 0), lod=None):
     """Ellipsoid, local axes x,y,z with radii; optional rotation matrix M (3x3)."""
     rx, ry, rz = radii
 
@@ -215,7 +233,7 @@ def ellipsoid(name, center, radii, bone, M=None, nu=10, nv=12, noise=None, mask=
             p = noise(p, u, v)
         return p
 
-    verts, faces, params = grid_solid(f, uspace(nu), nv)
+    verts, faces, params = grid_solid(f, uspace(nu), nv, lod=lod)
     R = M.to_3x3() if M is not None else Matrix.Identity(3)
     c = Vector(center)
     verts = [c + R @ v for v in verts]

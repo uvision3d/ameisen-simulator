@@ -46,6 +46,20 @@ FUNI_LEN = [0.30, 0.17, 0.17, 0.17, 0.18, 0.18, 0.19, 0.19, 0.20, 0.21, 0.33]   
 SCAPE_LEN = 1.52
 FUNI_GROUPS = [(0, 3), (3, 6), (6, 9), (9, 11)]    # bones funiculus1..4
 
+# LOD1 (game asset, ~4k triangles): set by build_lod1.py via set_lod1().  Same anatomy and
+# proportions, lower grid resolutions (qlib 'lod' arguments), no setae / ocelli / carinae /
+# spurs / claws / wing scars, flagellomeres merged into one tube per funiculus bone,
+# tarsus as one tube, gaster without band relief, bones: funiculus1-2, one tarsus, gaster1-2.
+LOD1 = False
+
+
+def set_lod1():
+    global LOD1, FUNI_GROUPS
+    import qlib
+    LOD1 = True
+    qlib.LOD_ON = True
+    FUNI_GROUPS = [(0, 6), (6, 11)]
+
 
 def side_name(s):
     return 'L' if s > 0 else 'R'
@@ -79,7 +93,7 @@ def head_capsule():
         return Vector((x, y, z))
 
     us = uspace(30, ends=0.25)
-    verts, faces, params = grid_solid(f, us, 44)
+    verts, faces, params = grid_solid(f, us, 44, lod=(18, 12))
     p = Part('head_capsule', verts, faces, bone='head', kind='head').set_mask(BODY)
     return p
 
@@ -100,11 +114,14 @@ def build_head(parts):
         y_ax = z_ax.cross(x_ax).normalized() * (1 if s > 0 else -1)
         R = Matrix((x_ax, y_ax, z_ax)).transposed()
         eye = ellipsoid('eye_' + sn, c, (0.155, 0.255, 0.195), 'head', M=R.to_4x4(), nu=12, nv=16,
-                        mask=(0, 0, 1, 0))
+                        mask=(0, 0, 1, 0), lod=(8, 6))
         local.append(eye)
         # antennal socket (torulus) on the frons, behind the clypeus
         loc, nor = surf.hit((s * 0.31, -1.22, 2.0), (0, 0, -1))
         info['socket_' + sn] = (loc.copy(), nor.copy())
+        info['mand_' + sn] = Vector((s * 0.46, -1.36, -0.25))
+        if LOD1:
+            continue
         # torulus: raised rim around the antennal socket
         local.append(torus('torulus_' + sn, loc - nor * 0.012, nor, 0.085, 0.022, 'head'))
         # frontal carina: short ridge medial of the socket
@@ -117,7 +134,7 @@ def build_head(parts):
         # mandible articulation, antero-ventral corner
         info['mand_' + sn] = Vector((s * 0.46, -1.36, -0.25))
     # ocelli: median in front, two lateral behind, on the vertex
-    for name, (x, y) in (('ocellus_M', (0.0, -0.64)), ('ocellus_L', (0.15, -0.47)), ('ocellus_R', (-0.15, -0.47))):
+    for name, (x, y) in () if LOD1 else (('ocellus_M', (0.0, -0.64)), ('ocellus_L', (0.15, -0.47)), ('ocellus_R', (-0.15, -0.47))):
         loc, nor = surf.hit((x, y, 2.0), (0, 0, -1))
         R = frame_from_axis(Vector((0, 0, 0)), nor, Vector((0, -1, 0))).to_3x3()
         oc = ellipsoid(name, loc - nor * 0.012, (0.045, 0.035, 0.045), 'head', M=R.to_4x4(), nu=6, nv=8,
@@ -134,7 +151,8 @@ def build_head(parts):
         loc, nor = surf.hit((x, y, 2.0), (0, 0, -1))
         d = (nor + Vector((0, 0.5, 0))).normalized()
         hs.append(seta('seta_head', loc, d, 0.11, 0.007, 'head'))
-    local += hs
+    if not LOD1:
+        local += hs
     for s in (1, -1):
         local.append(mandible(s, info['mand_' + side_name(s)]))
     for p in local:
@@ -150,7 +168,7 @@ def mandible(s, art):
     Ap = Vector((0.035, -2.03))
     ctrl = Vector((0.56, -1.88))
     outline = []
-    n_ext = 9
+    n_ext = 4 if LOD1 else 9
     for i in range(n_ext):
         t = i / n_ext
         p = (1 - t) ** 2 * O + 2 * (1 - t) * t * ctrl + t * t * Ap
@@ -162,7 +180,7 @@ def mandible(s, art):
     nrm = Vector((mdir.y, -mdir.x))
     if nrm.x > 0:
         nrm = -nrm          # point towards the midline
-    nteeth = 8
+    nteeth = 3 if LOD1 else 8
     for k in range(nteeth):
         t0 = k / nteeth * 0.94
         h = 0.075 if k == 0 else 0.052 * (1 - 0.07 * k)
@@ -241,15 +259,23 @@ def build_antenna(s, socket, parts, bones):
         pts.append(pts[-1] + d * L)
     local = []
     # radicle (basal bulb in the socket)
-    local.append(ellipsoid('radicle_' + sn, S0 + sdir * 0.03, (0.07, 0.085, 0.07), 'scape_' + sn,
+    if not LOD1:
+      local.append(ellipsoid('radicle_' + sn, S0 + sdir * 0.03, (0.07, 0.085, 0.07), 'scape_' + sn,
                            M=frame_from_axis(Vector(), sdir).to_4x4(), nu=6, nv=8, mask=APP))
     # scape: thin neck, thickening distally, slight curve
     sc = segment('scape_' + sn, S0 + sdir * 0.06, E, lambda t: interp([(0, 0.02), (0.06, 0.042), (0.5, 0.05), (0.9, 0.064), (1.0, 0.03)], t),
-                 'scape_' + sn, nv=8, nu=12, ext0=0.0, ext1=0.05,
-                 bend=lambda t: (0.0, 0.05 * math.sin(math.pi * t)), mask=APP)
+                 'scape_' + sn, nv=8, nu=12, ext0=0.10 if LOD1 else 0.0, ext1=0.05,
+                 bend=lambda t: (0.0, 0.05 * math.sin(math.pi * t)), mask=APP, lod=(6, 6))
     local.append(sc)
     # flagellomeres
-    for k in range(len(FUNI_LEN)):
+    if LOD1:      # one tube per funiculus bone
+        profs = [[(0, 0.02), (0.05, 0.045), (0.5, 0.055), (0.95, 0.064), (1, 0.03)],
+                 [(0, 0.03), (0.05, 0.056), (0.6, 0.064), (0.9, 0.058), (1.0, 0.012)]]
+        for g, (a, b) in enumerate(FUNI_GROUPS):
+            local.append(segment('flagellomere_g%d_%s' % (g + 1, sn), pts[a], pts[b],
+                                 lambda t, prof=profs[g]: interp(prof, t), 'funiculus%d_%s' % (g + 1, sn),
+                                 nv=6, nu=8, ext0=0.03, ext1=0.0, mask=APP, lod=(6, 7)))
+    for k in (range(0) if LOD1 else range(len(FUNI_LEN))):
         r = 0.050 + 0.026 * (k / 10.0)
         if k == 0:
             prof = [(0, 0.02), (0.15, 0.034), (0.7, 0.056), (0.92, 0.054), (1.0, 0.02)]
@@ -264,7 +290,7 @@ def build_antenna(s, socket, parts, bones):
                       lambda t, prof=prof: interp(prof, t), bone, nv=6, nu=6, ext0=0.03, ext1=ext1, mask=APP)
         local.append(seg)
     # erect setae on scape (L. niger: scapes with standing hairs)
-    for t in (0.3, 0.5, 0.7, 0.88):
+    for t in (() if LOD1 else (0.3, 0.5, 0.7, 0.88)):
         p = S0.lerp(E, t)
         side = sdir.cross(Vector((0, 0, 1))).normalized()
         d = (Vector((0, 0, 1)) * 0.8 + sdir * 0.5 + side * (0.4 if t in (0.5, 0.88) else -0.4)).normalized()
@@ -321,14 +347,14 @@ def build_mesosoma(parts):
         return Vector((x, y, z))
 
     us = uspace(40, ends=0.15)
-    verts, faces, params = grid_solid(f, us, 34)
+    verts, faces, params = grid_solid(f, us, 34, lod=(16, 16))
     meso = Part('mesosoma', verts, faces, bone='mesosoma', kind='mesosoma').set_mask(BODY)
     parts.append(meso)
     surf = Surface(meso)
     # neck (cervical sclerites) around the head pivot
-    parts.append(ellipsoid('neck', NECK + Vector((0, 0.02, -0.02)), (0.30, 0.26, 0.27), 'mesosoma', nu=8, nv=12, mask=BODY))
+    parts.append(ellipsoid('neck', NECK + Vector((0, 0.02, -0.02)), (0.30, 0.26, 0.27), 'mesosoma', nu=8, nv=12, mask=BODY, lod=(8, 4)))
     # wing scars: broken forewing and hindwing bases (mated queen tore off her wings)
-    for s in (1, -1):
+    for s in (() if LOD1 else (1, -1)):
         for (y, z, size, nm) in ((-0.98, 2.14, 1.0, 'forewing'), (-0.10, 2.02, 0.65, 'hindwing')):
             loc, nor = surf.hit((s * 2.0, y, z), (-s, 0, 0))
             x_ax = nor
@@ -347,7 +373,7 @@ def build_mesosoma(parts):
             sc.set_mask((0, 0, 0, 0)); sc.set_mask2((0, 0, 1, 0))
             parts.append(sc)
     # setae on the dorsum (sparse, suberect, leaning backwards)
-    for (x, y) in ((0.25, -2.1), (-0.25, -2.1), (0.45, -1.95), (-0.45, -1.95), (0.2, -1.45), (-0.2, -1.45),
+    for (x, y) in () if LOD1 else ((0.25, -2.1), (-0.25, -2.1), (0.45, -1.95), (-0.45, -1.95), (0.2, -1.45), (-0.2, -1.45),
                    (0.38, -1.05), (-0.38, -1.05), (0.0, -0.75), (0.15, -0.25), (-0.15, -0.25), (0.0, 0.20)):
         loc, nor = surf.hit((x, y, 4.0), (0, 0, -1))
         d = (nor + Vector((0, 0.7, 0))).normalized()
@@ -359,7 +385,7 @@ def build_mesosoma(parts):
 def build_petiole(parts):
     stalk = segment('petiole_stalk', (0, 0.40, 1.16), (0, 1.02, 1.17),
                     lambda t: interp([(0, 0.05), (0.12, 0.18), (0.5, 0.21), (0.88, 0.19), (1, 0.06)], t),
-                    'petiole', nv=12, nu=10, mask=BODY)
+                    'petiole', nv=12, nu=10, mask=BODY, lod=(8, 5))
     parts.append(stalk)
     zb, zt = 0.98, 2.02
     zc = (zb + zt) / 2
@@ -382,11 +408,11 @@ def build_petiole(parts):
         y += 0.80 - (z - zb) * lean
         return Vector((x, y, z))
 
-    verts, faces, params = grid_solid(f, uspace(16, ends=0.3), 20)
+    verts, faces, params = grid_solid(f, uspace(16, ends=0.3), 20, lod=(10, 8))
     scale = Part('petiole_scale', verts, faces, bone='petiole', kind='petiole').set_mask(BODY)
     parts.append(scale)
     surf = Surface(scale)
-    for x in (-0.27, -0.14, 0.0, 0.14, 0.27):
+    for x in (() if LOD1 else (-0.27, -0.14, 0.0, 0.14, 0.27)):
         loc, nor = surf.hit((x, 0.645, 3.0), (0, 0, -1))
         d = (nor + Vector((0, 0.3, 0.4))).normalized()
         parts.append(seta('seta_petiole', loc, d, 0.12, 0.007, 'petiole'))
@@ -422,16 +448,17 @@ def gaster_shape(t):
 
 def build_gaster(parts):
     us = set(uspace(30, ends=0.25))
-    for b in GASTER_BOUNDS:
+    for b in (() if LOD1 else GASTER_BOUNDS):
         for d in (-0.036, -0.028, -0.022, -0.017, -0.012, -0.006, 0.0, 0.006, 0.011, 0.016, 0.021, 0.030, 0.042):
             us.add(b + d)
-    us.update([0.985, 0.993, 0.997])
+    if not LOD1:
+        us.update([0.985, 0.993, 0.997])
     us = sorted(u for u in us if 0 <= u <= 1)
 
     def f(u, v):
         t = u
         e = gaster_shape(t)
-        g, m = gaster_profile(t)
+        g, m = (1.0, 0.0) if LOD1 else gaster_profile(t)
         W = 1.50 * e * g
         Ht = 1.18 * e * g
         Hb = 1.10 * e * g
@@ -446,7 +473,7 @@ def build_gaster(parts):
         y += 0.06 * sv * e
         return Vector((x, y, z))
 
-    verts, faces, params = grid_solid(f, us, 32)
+    verts, faces, params = grid_solid(f, us, 32, lod=(16, 14))
     mask, weights = [], []
     for (u, v), p in zip(params, verts):
         g, m = gaster_profile(u)
@@ -460,6 +487,8 @@ def build_gaster(parts):
         b = smoothstep(3.05, 3.70, y)
         w1, w3 = 1 - a, b
         w2 = a - b
+        if LOD1:              # gaster2 + gaster3 merged into one bone
+            w2, w3 = a, 0.0
         w = {}
         for nm, val in (('gaster1', w1), ('gaster2', w2), ('gaster3', w3)):
             if val > 1e-4:
@@ -470,6 +499,8 @@ def build_gaster(parts):
     surf = Surface(gas)
     # setae: rows on posterior margins of tergites 1-4, ring (coronula) at the acidopore
     setae = []
+    if LOD1:
+        return
     for b in GASTER_BOUNDS:
         y = GASTER_Y0 + (b - 0.03) * GASTER_L
         for x in (-0.6, -0.3, 0.0, 0.3, 0.6):
@@ -523,19 +554,21 @@ def build_leg(i, s, parts, bones):
     up = Vector((0, 0, 1))
     # coxa
     parts.append(segment('coxa_' + sn, B, C, lambda t: rc * interp([(0, 0.06), (0.12, 0.17), (0.35, 0.20), (0.8, 0.15), (1, 0.05)], t),
-                         'coxa_' + sn, nv=12, nu=10, ext0=0.06, ext1=0.04, mask=APP))
+                         'coxa_' + sn, nv=12, nu=10, ext0=0.06, ext1=0.04, mask=APP, lod=(6, 4)))
     # trochanter + femur (one bone)
     fdir = (K - C).normalized()
     Ptr = C + fdir * L['Ltr']
     parts.append(segment('trochanter_' + sn, C, Ptr, lambda t: interp([(0, 0.03), (0.2, 0.095), (0.7, 0.10), (1, 0.04)], t),
-                         'femur_' + sn, nv=8, nu=6, ext0=0.07, ext1=0.04, mask=APP))
+                         'femur_' + sn, nv=8, nu=6, ext0=0.07, ext1=0.04, mask=APP, lod=(5, 3)))
     side_up = (up + mirror((1, 0, 0), s) * 0.3).normalized()
     parts.append(segment('femur_' + sn, Ptr - fdir * 0.06, K, lambda t: interp([(0, 0.03), (0.08, 0.092), (0.35, 0.138), (0.75, 0.12), (0.93, 0.095), (1, 0.03)], t),
-                         'femur_' + sn, nv=10, nu=12, ext1=0.06, flat=0.82, up=side_up, mask=APP))
+                         'femur_' + sn, nv=10, nu=12, ext1=0.06, flat=0.82, up=side_up, mask=APP, lod=(6, 5)))
     # tibia with apical spur
     parts.append(segment('tibia_' + sn, K, A, lambda t: interp([(0, 0.03), (0.07, 0.068), (0.5, 0.080), (0.92, 0.096), (1, 0.03)], t),
                          'tibia_' + sn, nv=8, nu=10, ext0=0.05, ext1=0.03, mask=APP,
-                         bend=lambda t: (0, 0.03 * math.sin(math.pi * t))))
+                         bend=lambda t: (0, 0.03 * math.sin(math.pi * t)), lod=(6, 5)))
+    if LOD1:
+        return lod1_tarsus(i, s, sn, g, parts, bones)
     tdir = (A - K).normalized()
     inner = (tdir.cross(up)).normalized() * (-s)        # towards the body midline side of the leg
     if inner.length < 0.5:
@@ -605,6 +638,41 @@ def build_leg(i, s, parts, bones):
     return g
 
 
+def lod1_tarsus(i, s, sn, g, parts, bones):
+    """LOD1: basitarsus + tarsomeres 2-5 as one tube A -> T, bent at A2 (bend offsets in the
+    tube frame), one bone tarsus_XX; then the leg bones."""
+    B, C, K, A, A2, T = g['B'], g['C'], g['K'], g['A'], g['A2'], g['T']
+    up = Vector((0, 0, 1))
+    ext0, ext1 = 0.05, 0.02
+    axis = T - A
+    Lax = axis.length
+    M = frame_from_axis(A, axis, up)
+    xa, za = M.col[0].xyz, M.col[2].xyz
+    l1, l2 = (A2 - A).length, (T - A2).length
+    Ltot = Lax + ext0 + ext1
+
+    def poly(y):          # point on the polyline A-A2-T at the projection y along the axis
+        t = max(0.0, min(1.0, y / Lax))
+        q = t * (l1 + l2)
+        return A.lerp(A2, q / l1) if q <= l1 else A2.lerp(T, (q - l1) / l2)
+
+    def bend(u):
+        y = -ext0 + u * Ltot
+        off = poly(y) - (A + axis.normalized() * max(0.0, min(Lax, y)))
+        return (off.dot(xa), off.dot(za))
+
+    fb = l1 / (l1 + l2)
+    prof = [(0, 0.025), (0.06, 0.05), (fb * 0.9, 0.056), (fb + 0.03, 0.04), (fb + 0.08, 0.047), (0.9, 0.045), (1, 0.02)]
+    parts.append(segment('tarsus_' + sn, A, T, lambda t: interp(prof, t), 'tarsus_' + sn,
+                         nv=6, nu=10, ext0=ext0, ext1=ext1, mask=APP, bend=bend, lod=(5, 8)))
+    sideX = mirror((1, 0, 0), s)
+    bones.append(dict(name='coxa_' + sn, head=B, tail=C, parent='mesosoma', up=sideX))
+    bones.append(dict(name='femur_' + sn, head=C, tail=K, parent='coxa_' + sn, up=up))
+    bones.append(dict(name='tibia_' + sn, head=K, tail=A, parent='femur_' + sn, up=up))
+    bones.append(dict(name='tarsus_' + sn, head=A, tail=T, parent='tibia_' + sn, up=up))
+    return g
+
+
 # ----------------------------------------------------------------------------- assemble
 def build():
     parts, bones = [], []
@@ -624,8 +692,11 @@ def build():
     bones.append(dict(name='petiole', head=Vector((0, 0.42, 1.18)), tail=Vector((0, 0.98, 1.24)), parent='mesosoma', up=up))
     build_gaster(parts)
     bones.append(dict(name='gaster1', head=Vector((0, 0.98, 1.24)), tail=Vector((0, 2.20, 1.48)), parent='petiole', up=up))
-    bones.append(dict(name='gaster2', head=Vector((0, 2.20, 1.48)), tail=Vector((0, 3.40, 1.44)), parent='gaster1', up=up))
-    bones.append(dict(name='gaster3', head=Vector((0, 3.40, 1.44)), tail=Vector((0, 4.55, 1.34)), parent='gaster2', up=up))
+    if LOD1:
+        bones.append(dict(name='gaster2', head=Vector((0, 2.20, 1.48)), tail=Vector((0, 4.55, 1.34)), parent='gaster1', up=up))
+    else:
+      bones.append(dict(name='gaster2', head=Vector((0, 2.20, 1.48)), tail=Vector((0, 3.40, 1.44)), parent='gaster1', up=up))
+      bones.append(dict(name='gaster3', head=Vector((0, 3.40, 1.44)), tail=Vector((0, 4.55, 1.34)), parent='gaster2', up=up))
     legs = {}
     for i in (1, 2, 3):
         for s in (1, -1):
