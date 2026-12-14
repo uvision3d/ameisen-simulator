@@ -3381,7 +3381,7 @@ marker.renderOrder = 10; marker.visible = false; scene.add(marker);
 $('#follow').addEventListener('click', () => {
   do followIdx = followIdx + 1 < ants.length ? followIdx + 1 : -1; while (followIdx >= 0 && ants[followIdx].dead);
   const on = followIdx >= 0; $('#follow').setAttribute('aria-pressed', on); marker.visible = on;
-  if (on) { controls.minDistance = 0.12; const a = ants[followIdx]; a.mesh.getWorldPosition(_ft); const off = camera.position.clone().sub(controls.target).setLength(0.5); controls.target.copy(_ft); camera.position.copy(_ft).add(off); }
+  if (on) { controls.minDistance = 0.12; const a = ants[followIdx]; a.mesh.getWorldPosition(_ft); if (!finite3(_ft) || !finite3(camera.position)) _ft.copy(homeTarget); const off = camera.position.clone().sub(controls.target).setLength(0.5); controls.target.copy(_ft); camera.position.copy(_ft).add(off); }
   else { $('#hint').textContent = hints[tool]; controls.minDistance = homeMin; const off = camera.position.clone().sub(controls.target).setLength(4.7); controls.target.copy(homeTarget); camera.position.copy(homeTarget).add(off); }
 });
 const _ft = new THREE.Vector3();
@@ -3391,7 +3391,17 @@ $('#center').addEventListener('click', () => {
   if (followIdx >= 0) { followIdx = ants.length; $('#follow').click(); }
   controls.minDistance = homeMin;
   camGlide = {t0: performance.now(), p0: camera.position.clone(), q0: controls.target.clone()};
+  if (!finite3(camGlide.p0) || !finite3(camGlide.q0)) camHeal(); // nothing to glide from: jump home
 });
+// the camera heals itself: should a position or target ever become NaN/Infinity, it goes back to the start view
+const finite3 = v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+function camHeal() {
+  camGlide = null; controls.target.copy(homeTarget); camera.position.copy(homePos); camera.quaternion.identity(); camera.up.set(0, 1, 0);
+  for (const k of ['_sphericalDelta', 'sphericalDelta']) if (controls[k] && controls[k].set) controls[k].set(0, 0, 0);
+  for (const k of ['_panOffset', 'panOffset']) if (controls[k] && controls[k].set) controls[k].set(0, 0, 0);
+  if ('_scale' in controls) controls._scale = 1;
+  camera.lookAt(homeTarget); controls.update();
+}
 function camGlideUpdate(now) {
   if (!camGlide) return;
   const k = Math.min(1, (now - camGlide.t0) / 450), e = k * k * (3 - 2 * k); // smoothstep
@@ -3409,7 +3419,7 @@ function followUpdate() {
   followAntRef = followIdx >= 0 ? ants[followIdx] : null;
   if (followIdx < 0) return;
   const a = ants[followIdx]; if (!a || !a.mesh) { followIdx = -1; marker.visible = false; $('#follow').setAttribute('aria-pressed', false); return; }
-  a.mesh.getWorldPosition(_ft);
+  a.mesh.getWorldPosition(_ft); if (!finite3(_ft)) return; // a broken position must never reach the camera
   const d = _ft.sub(controls.target).multiplyScalar(0.12); controls.target.add(d); camera.position.add(d); // keep the viewing angle, glide along
   a.mesh.getWorldPosition(marker.position); marker.quaternion.copy(camera.quaternion); // ring shows the ant even behind sand
   $('#hint').textContent = (a.queen ? 'Königin' : 'Ameise ' + (followIdx + 1)) + ': ' + describeAnt(a) + (a.pellets ? ' · ' + a.pellets + ' Körner gegraben' : '');
@@ -3569,7 +3579,7 @@ function frame(now) {
   if (n) { simMs += (performance.now() - ts) / n; simN++; simDone += n; simWant += Math.max(n, want); }
   if (acc >= 1 / 120) acc = 0;
   }
-  followUpdate(); camGlideUpdate(performance.now()); clockUpdate(); catchUpUpdate(); pherViewUpdate(performance.now());
+  followUpdate(); camGlideUpdate(performance.now()); if (!finite3(camera.position) || !finite3(controls.target)) { console.warn('Kamera ungültig, zurückgesetzt'); camHeal(); } clockUpdate(); catchUpUpdate(); pherViewUpdate(performance.now());
   controls.update();
   scene.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   _inv.copy(vol.matrixWorld).invert();
