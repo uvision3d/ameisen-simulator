@@ -1643,17 +1643,20 @@ function entOpen(e) { // is there still an opening: an open cell within 3 mm tha
   }
   return false;
 }
-function ex2Pick() { // start: a gallery 8+ mm deep (no chamber, 10+ mm from the brood) as far as possible from every entrance
-  const ents = entrances(), m = 8 / voxMM; let best = null, bs = -1e9;
+function ex2Pick() { // start: a gallery 8+ mm deep (no chamber, 10+ mm from the brood); side and slant so that it should come out 14+ mm from every entrance and 5+ mm from the walls
+  const ents = entrances(), m = 5 / voxMM; let best = null, bs = -1e9;
   for (let pz = 0; pz < PZ; pz++) for (let py = 0; py < PY; py++) for (let px = 0; px < PX; px++) {
     const i = px + py * PX + pz * PX * PY; if (pherH[i] > 1e8) continue;
     const x = px * PSZ + (PSZ >> 1), y = py * PSZ + (PSZ >> 1), z = pz * PSZ + (PSZ >> 1), dep = (VYS - y) * voxMM;
-    if (!vin(x, y, z) || dep < 8 || x < m || x > VX - 1 - m || !antFree(x, y, z) || inChamber(x, y, z) || mmDist({x, y, z}, COL.brood) < 10) continue;
+    if (!vin(x, y, z) || dep < 8 || !antFree(x, y, z) || inChamber(x, y, z) || mmDist({x, y, z}, COL.brood) < 10) continue;
     if ((COL.ex2Bad || []).some(b => simNow - b.at < 3 * DAY && Math.abs(b.x - x) * voxMM < 5)) continue; // failed starts are avoided for 3 days
-    let dmin = 1e9, side = 1; for (const e of ents) { const d = Math.abs(x - e.x) * voxMM; if (d < dmin) { dmin = d; side = Math.sign(x - e.x) || (x < VX / 2 ? 1 : -1); } }
-    const sc = dmin - 0.3 * dep; if (sc > bs) { bs = sc; best = {sx: x, sy: y, sz: z, side, dmin}; }
+    for (const side of [-1, 1]) for (const lat of [0.5, 1, 1.5]) {
+      const xb = x + side * dep * lat / voxMM; if (xb < m || xb > VX - 1 - m) continue; // where it should break through
+      const db = Math.min(...ents.map(e => Math.abs(xb - e.x) * voxMM)); if (db < 14) continue;
+      const sc = -8 * lat - 0.3 * dep + 0.2 * Math.min(db, 30); if (sc > bs) { bs = sc; best = {sx: x, sy: y, sz: z, side, lat0: lat}; }
+    }
   }
-  return best && best.dmin >= 12 ? best : null; // no part of the nest lies far enough from an entrance yet
+  return best; // null: no part of the nest allows it yet
 }
 function exit2Update(nw) {
   let E = COL.exit2;
@@ -1663,7 +1666,7 @@ function exit2Update(nw) {
   if (!E) {
     if (COL.stage < 2 || !COL.brood || entrances().length >= exitsWanted(nw) || simNow < (COL.ex2Next || 0)) return;
     const b = ex2Pick(); if (!b) { COL.ex2Next = simNow + HOUR; return; }
-    E = COL.exit2 = Object.assign(b, {at: simNow, last: simNow, tip: null, best: -1e9, rest: 1e9, lat: 0.5, fails: 0, pc: new Set()}); ex2Field(E);
+    E = COL.exit2 = Object.assign(b, {at: simNow, last: simNow, tip: null, best: -1e9, rest: 1e9, lat: b.lat0, fails: 0, pc: new Set()}); ex2Field(E);
   }
   if (!E) return;
   const op = ex2Open(E); if (op === 1) { ex2Done(E); return; } if (op === 2) { ex2Fail(E); return; }
