@@ -81,8 +81,8 @@ output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(
     <label for="cohin" style="margin-top:12px">Feuchte des Sandes: <output id="cohout"></output></label>
     <input type="range" id="cohin" min="0" max="100" step="1" style="width:100%">
     <label for="phersel" style="margin-top:12px">Pheromone anzeigen</label>
-    <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Baupheromon</option><option value="T">Spurpheromon</option><option value="F">Futterspur</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut)</option><option value="M">Revier</option></select>
-    <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Bau</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span><span style="--c:#ffd140">Revier</span></p>
+    <select id="phersel"><option value="off">Aus</option><option value="all">Alle Pheromone</option><option value="D">Grabmarke + Zement</option><option value="T">Spurpheromon</option><option value="F">Weg zum Futter</option><option value="A">Alarmpheromon</option><option value="R">Wegwissen (Ausgang / Brut / Futter)</option><option value="M">Revier</option></select>
+    <p id="pherlegend" class="pherlegend" hidden><span style="--c:#ff8a1f">Grabmarke</span><span style="--c:#9e6b3d">Zement</span><span style="--c:#4aa8ff">Spur</span><span style="--c:#3ee07a">→ Futter</span><span style="--c:#ff2d4a">Alarm</span><span style="--c:#36e0e0">→ Ausgang</span><span style="--c:#c070ff">→ Brut</span><span style="--c:#ffd140">Revier</span></p>
     <label style="margin-top:12px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="q3din"> Königin als 3D-Modell (lädt neu)</label>
     <label style="margin-top:6px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="w3din"> Arbeiterinnen als 3D-Modell (lädt neu)</label>
     <label style="margin-top:6px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="crowdin"> Gedränge: ausweichen, quetschen, klettern</label>
@@ -1059,7 +1059,7 @@ addBody({mesh: plant, material: 'plant', collider: new THREE.SphereGeometry(0.02
 // - grooming pauses and resting phases; a buried ant digs itself free
 // Time can run faster than real time (Zeitraffer); sand physics stays real-time.
 const ANT = {speed: 10, speedLoaded: 7, underground: 0.75, body: 1.1, reach: 2.5, dig: [2.5, 5], drop: 0.8, groom: [0.8, 2.5], rest: [5, 25],
-  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 2.0, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35, tauM: 5 * 86400}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
+  pGroom: 0.06, pRest: 0.012, digBase: 0.25, digSurface: 0.006, digPher: 0.75, digTip: 0.6, press: 0.12, slip: 0.25, tauD: 1000, tauT: 4070, tauF: 1800, tauA: 35, tauM: 5 * 86400}; // pheromone lifetimes after Khuong et al. 2016 (building, 800-1200 s) and Beckers et al. 1993 (trail, half-life ~47 min)
 const PSZ = Math.max(1, Math.round(1 / voxMM)), PX = Math.ceil(VX / PSZ), PY = Math.ceil(VY / PSZ), PZ = Math.ceil(VZ / PSZ);
 const pherS = new Float32Array(PX * PY * PZ), pherSt = new Float32Array(PX * PY * PZ); // cement pheromone of freshly dropped pellets (Khuong et al. 2016, τ ~ 1000 s)
 const pherD = new Float32Array(PX * PY * PZ), pherDt = new Float32Array(PX * PY * PZ), pherT = new Float32Array(PX * PY * PZ), pherTt = new Float32Array(PX * PY * PZ);
@@ -1166,7 +1166,7 @@ const pherQ = new Float32Array(PX * PY * PZ).fill(1e9);                         
 const pherA = new Float32Array(PX * PY * PZ), pherAt = new Float32Array(PX * PY * PZ);   // alarm pheromone
 const pherM = new Float32Array(PX * PY * PZ), pherMt = new Float32Array(PX * PY * PZ);   // home-range marks: footprint hydrocarbons left outside (Devigne & Detrain 2002)
 const tGet = i => pGet(pherT, pherTt, i, ANT.tauT);
-const fGet = i => simNow - pherFt[i] < ANT.tauF || tGet(i) > 0.5 ? pherF[i] : 1e9; // the way to the food is known as long as its trail is alive
+const fGet = i => tGet(i) > 0.2 && simNow - pherFt[i] < ANT.tauT ? pherF[i] : 1e9; // the direction to the food exists only where its trail lives: chemical information, no shared memory (Beckers et al. 1992)
 const ants = [], brood = [], food = [];
 const living = () => ants.filter(a => !a.dead);
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z));
@@ -1228,7 +1228,7 @@ function resetAnts() {
   for (const x of alates) if (x.mesh) terr.remove(x.mesh);
   ants.length = brood.length = food.length = alates.length = 0;
   for (const f of [pherD, pherT, pherA, pherS, pherM]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
-  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; COL.flightDay = 0; COL.flown = 0; COL.bornSex = 0; COL.zoneKey = null; COL.warm = ''; COL.sexFrom = 0; COL.rainAt = null; COL.mBase = null; monReset();
+  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.exit2 = null; COL.digLog = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; COL.flightDay = 0; COL.flown = 0; COL.bornSex = 0; COL.zoneKey = null; COL.warm = ''; COL.sexFrom = 0; COL.rainAt = null; COL.mBase = null; monReset();
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(10 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
   COL.queen = newAnt(at(), {queen: true, res: 40, life: 1e9, age: 400, path: [], prot: BIO.queenProt0}); // her own body reserves are enough for the first few eggs
@@ -1541,7 +1541,7 @@ function antMove1(a, o) {
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
   if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
   if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
-    const q = a.fromFood ? 1 : nowOut && a.task === 'forage' && a.mem && !a.crop ? 0.3 : 0; // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
+    const q = a.task !== 'forage' ? 0 : a.fromFood ? 1 : nowOut && a.mem && a.crop < 0.05 && !a.load ? 0.3 : 0; // herders at the aphids do not mark // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
     if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 5)) / (CROWD.on ? 1 + 0.3 * (a.onc || 0) : 1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less where she meets many nestmates head-on (Czaczkes et al. 2013, factor 0.3 per encounter estimated; with crowding off: less on a strong trail as a stand-in)
   }
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
@@ -1549,7 +1549,7 @@ function antMove1(a, o) {
     if (mmDist(a, COL.brood) < 2) a.odoB = 0; else a.odoB = Math.min(a.odoB + st, pherB[hi]);
     if (a.odoB < pherB[hi]) pherB[hi] = a.odoB;
   }
-  if (a.fromFood) { a.odoF = Math.min(a.odoF + st, fGet(hi)); pherF[hi] = a.odoF; pherFt[hi] = simNow; } // recruitment trail from the food
+  if (a.fromFood) { a.odoF = Math.min(a.odoF + st, fGet(hi)); if (a.task === 'forage' && a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { pherF[hi] = a.odoF; pherFt[hi] = simNow; } } // direction of the recruitment trail: only where she lays trail
   if (a.queen && !COL.settled) a.path.push(hi);
   if (!nowOut && Math.random() < ANT.press) { // pressing loose wall sand firm while passing underground
     const f = FACES[(Math.random() * 6) | 0], X = a.x + f[0], Y = a.y + f[1], Z = a.z + f[2];
@@ -1562,12 +1562,14 @@ function antMove1(a, o) {
 // the ant puts its load down and digs it open again, as real ants do
 // a forager at food: she remembers the place (route memory, Grüter et al. 2011) and marks the way home in proportion to her own
 // propensity, the colony's hunger and what is left there (Beckers et al. 1993; Mailleux et al. 2000). A whole fly carried off leaves nothing to recruit to.
+function fForget(a) { const r = Math.ceil(3 / (PSZ * voxMM)), px = (a.x / PSZ) | 0, py = (a.y / PSZ) | 0, pz = (a.z / PSZ) | 0; for (let z = Math.max(0, pz - r); z <= Math.min(PZ - 1, pz + r); z++) for (let y = Math.max(0, py - r); y <= Math.min(PY - 1, py + r); y++) for (let x = Math.max(0, px - r); x <= Math.min(PX - 1, px + r); x++) pherF[x + y * PX + z * PX * PY] = 1e9; } // an empty source: its end of the trail no longer points there
 function endTrip(a) { a.fromFood = false; a.tripDone = true; if (a.layQ > 0) a.recruitUntil = simNow + 300; } // she keeps stirring up nestmates for a while
 function foundFood(a, f, gone) {
   const same = a.mem && mmDist(a.mem, f) < 3;
   a.mem = gone ? null : {x: f.x, y: f.y, z: f.z, r: f.r || 0, at: simNow, n: same ? a.mem.n + 1 : 1};
   const left = gone ? 0 : f.type === 'honeydew' ? Math.min(1, f.n / 20) : Math.min(1, f.mg / 1.0), full = f.type === 'sugar' || f.type === 'fruit' ? Math.min(1, a.crop / BIO.crop) : f.type === 'water' ? Math.min(1, 2 * (COL.thirst || 0)) : 1; // a crop not filled: less trail (Mailleux et al. 2000)
-  a.layQ = a.lay * (0.3 + 0.7 * Math.min(1, COL.stim.forage + 0.2)) * left * full;
+  const hu = f.type === 'protein' ? Math.max(COL.stim.forage, COL.protHunger || 0) : COL.stim.forage; // protein: the larvae's need counts too (Portha et al. 2002)
+  a.layQ = a.lay * Math.min(1, Math.max(0, (hu - 0.1) / 0.4)) * left * full; // a sated colony lays no trail: hunger threshold (Mailleux, Detrain & Deneubourg 2006; threshold and slope estimated)
   a.recruitN = 0; a.recr = false; a.giveUp = 0; a.emptyAt = 0;
 }
 function goHome(a, o) {
@@ -1591,8 +1593,10 @@ function chooseTask(a) {
   for (const k in p) { r -= p[k]; if (r <= 0) { a.task = k; break; } }
   a.taskSince = simNow; a.state = 'go'; if (a.task !== 'nurse') { dropClaim(a); a.retinue = 0; }
 }
-// mm³: founding shaft and brood chamber, then less than proportional to the colony (Toffin et al. 2009: 0.40 cm² per ant with 50, 0.25 with 300)
-const nestTarget = (workers, br) => 1500 + 130 * (workers + br.reduce((s, b) => s + (b.kind === 'egg' ? 0.05 : b.kind === 'larva' ? 0.3 : 0.5), 0)) ** 0.8;
+// mm³: a small founding nest (shaft and brood chamber, ~1000 mm³ for 10 workers with brood), then growing with the colony a little
+// less than proportionally (Toffin et al. 2009: 0.40 cm² per ant with 50, 0.25 with 300; ~60 mm³ per ant, Toffin et al. 2010;
+// user's choice Dec. 2026: smaller start, similar size for large colonies)
+const nestTarget = (workers, br) => 200 + 75 * (workers + br.reduce((s, b) => s + (b.kind === 'egg' ? 0.05 : b.kind === 'larva' ? 0.3 : 0.5), 0)) ** 0.9;
 // free volume under the surface, counted one depth slice per call so the cost is spread out (a full count every ~80 min)
 function nestVolumeStep() {
   // only cells with sand above them count: craters, pits from the dig tool or a tilted surface are not nest
@@ -1609,13 +1613,74 @@ function chamberDug(c) { // free share of a chamber's cross-section below the su
   }
   const r = n ? f / n : 1; if (r > 0.6) c.dug = true; return r;
 }
+// active dig sites for the monitor: grains bitten off in the last 10 min, on a 3-mm grid; neighbouring cells with at least
+// ~0.5 mm³ together form one site
+function digLog(x, y, z) { let L = COL.digLog || (COL.digLog = []); L.push(x, y, z, simNow); if (L.length > 4000) { let k = 0; while (k < L.length && simNow - L[k + 3] > 600) k += 4; if (k) COL.digLog = L.slice(k); } } // only the last 10 min
+function digSites() {
+  const L = COL.digLog || [], c = 3 / voxMM, m = new Map();
+  for (let k = 0; k < L.length; k += 4) if (simNow - L[k + 3] < 600 && L[k + 3] <= simNow) { const key = ((L[k] / c) | 0) + ',' + ((L[k + 1] / c) | 0) + ',' + ((L[k + 2] / c) | 0); m.set(key, (m.get(key) || 0) + 1); }
+  const seen = new Set(); let n = 0;
+  for (const k0 of m.keys()) {
+    if (seen.has(k0)) continue; seen.add(k0); const st = [k0]; let g = 0;
+    while (st.length) { const k = st.pop(); g += m.get(k); const [X, Y, Z] = k.split(',').map(Number);
+      for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const q = (X + dx) + ',' + (Y + dy) + ',' + (Z + dz); if (m.has(q) && !seen.has(q)) { seen.add(q); st.push(q); } } }
+    if (g >= Math.max(2, 0.5 / voxMM ** 3)) n++; // at least ~0.5 mm³
+  }
+  return n;
+}
+// a second entrance once the colony is large (mature Lasius niger nests have several openings; user's choice Dec. 2026).
+// Model: from 50 workers a crew of up to 4 diggers drives a gallery from the part of the nest nearest to a spot ~20-40 mm
+// beside the first entrance obliquely up to the surface; it is open as soon as it breaks through (new openings arise
+// most likely from inside, when a gallery reaches the surface; Ameisen-Experte). Given up after 6 h without progress or 3 days.
+function ex2SiteOk(x, z) {
+  const r = Math.round(3 / voxMM), y0 = Math.max(0, Math.round(VYS - 8 / voxMM)), y1 = Math.min(VY - 1, Math.round(VYS + 15 / voxMM));
+  if (x - r < 1 || x + r > VX - 2) return false;
+  for (let Z = Math.max(0, z - r); Z <= Math.min(VZ - 1, z + r); Z++) for (let Y = y0; Y <= y1; Y++) for (let X = x - r; X <= x + r; X++) if (obj[X + Y * VX + Z * SXY]) return false; // no stone or body over the spot
+  for (const f of food) if (!f.inside && Math.hypot(f.x - x, f.z - z) * voxMM < 8 + (f.r || 0)) return false;
+  if (COL.midden && Math.hypot(COL.midden.x - x, COL.midden.z - z) * voxMM < 8) return false;
+  return !(COL.ex2Bad || []).some(b => Math.abs(b - x) * voxMM < 5);
+}
+function ex2Pick() {
+  const z = COL.site.z, cands = [];
+  for (let dx = 20; dx <= 40; dx += 2) for (const sg of [-1, 1]) { const x = Math.round(COL.site.x + sg * dx / voxMM); if (ex2SiteOk(x, z)) cands.push(x); }
+  if (!cands.length) return null;
+  let best = null, bd = 1e9; const yS = VYS;
+  for (let pz = 0; pz < PZ; pz++) for (let py = 0; py < PY; py++) for (let px = 0; px < PX; px++) {
+    const i = px + py * PX + pz * PX * PY; if (pherH[i] > 1e8) continue;
+    const x = px * PSZ + (PSZ >> 1), y = py * PSZ + (PSZ >> 1), zz = pz * PSZ + (PSZ >> 1);
+    if (!vin(x, y, zz) || (VYS - y) * voxMM < 8 || !antFree(x, y, zz) || inChamber(x, y, zz) || mmDist({x, y, z: zz}, COL.brood) < 10) continue; // a gallery, not a chamber or the brood
+    for (const cx of cands) { const d = Math.hypot(x - cx, y - yS) + Math.abs(Math.abs(cx - COL.site.x) * voxMM - 30) / voxMM * 0.3; if (d < bd) { bd = d; best = {x: cx, y: VYS, z, sx: x, sy: y, sz: zz}; } }
+  }
+  return best;
+}
+function exit2Update(nw) {
+  let E = COL.exit2;
+  if (E && E.done) return;
+  const free = () => { for (const a of ants) a.ex2 = false; };
+  if (E && (simNow - E.last > 6 * HOUR || simNow - E.at > 3 * DAY)) { (COL.ex2Bad = COL.ex2Bad || []).push(E.x); COL.exit2 = E = null; free(); } // stuck: try another spot
+  if (!E) {
+    if (COL.stage < 2 || nw < 50 || !COL.brood) return;
+    const b = ex2Pick(); if (!b) return;
+    E = COL.exit2 = Object.assign(b, {done: false, at: simNow, last: simNow, tip: null, pc: new Set()});
+  }
+  if (ex2Open(E)) { E.done = true; E.doneAt = simNow; free(); return; }
+  for (const a of ants) if (a.ex2 && (a.dead || (a.task !== 'dig' && a.task !== 'idle'))) a.ex2 = false;
+  let n = ants.filter(a => a.ex2).length;
+  const want = a => !a.dead && !a.queen && !a.ex2 && !a.helpUntil && !a.carry && !a.load;
+  for (const pass of [a => a.task === 'dig' && a.dk < 1, a => a.task === 'dig', a => a.task === 'idle']) for (const a of ants) { if (n >= 4) break; if (want(a) && pass(a)) { a.ex2 = true; if (a.task !== 'dig') { a.task = 'dig'; a.taskSince = simNow; a.state = 'go'; } n++; } }
+}
+function ex2Open(E) { // broken through: the gallery's end touches open air at the surface
+  const t = E.tip; if (!t) return false;
+  for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 2; dy++) for (let dx = -1; dx <= 1; dx++) { const X = t.x + dx, Y = t.y + dy, Z = t.z + dz; if (vin(X, Y, Z) && antFree(X, Y, Z) && outside(X, Y, Z)) return true; }
+  return false;
+}
 function colonyStimuli() {
   { const oc = COL.chambers.find(k => !k.dug); COL.digIn = oc ? ants.filter(a => !a.dead && a.task === 'dig' && chamberAt(a.x, a.y, a.z) === oc).length : 0; } // diggers in the open chamber
   const L = living(), w = L.filter(a => !a.queen), larvae = brood.filter(b => b.kind === 'larva');
   COL.zoneN = {egg: 0, larva: 0, pupa: 0}; for (const b of brood) COL.zoneN[b.kind]++;
   const hungryL = larvae.filter(b => simNow - (b.lastProt || 0) > DAY).length, misplaced = COL.brood ? brood.filter(b => mmDist(b, zoneOf(b)) > zoneTol(b) + 1).length : brood.length;
   const avgRes = w.reduce((s, a) => s + a.res + (a.task !== 'forage' ? a.crop * BIO.mgDays : 0), 0) / Math.max(1, w.length), store = food.filter(f => f.type === 'protein' && f.inside && !f.mouldy).reduce((s, f) => s + f.mg, 0);
-  const nurses = w.filter(a => a.task === 'nurse').length;
+  const nurses = w.filter(a => a.task === 'nurse').length; COL.protHunger = larvae.length ? hungryL / larvae.length : 0;
   COL.stim.nurse = Math.min(1, (hungryL + misplaced * 2 + 1) / (1 + nurses * 3) * (brood.length || COL.queen && !COL.queen.dead ? 1 : 0.2));
   COL.thirst = w.filter(a => a.wat < 0.4 * BIO.watMax).length / Math.max(1, w.length);
   if (w.length >= BIO.sexAt && (!COL.sexFrom || simNow - COL.sexFrom > 365 * DAY)) COL.sexFrom = simNow; // the yearly sexual brood
@@ -1624,7 +1689,7 @@ function colonyStimuli() {
     const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), dry = moisture < 12, by = COL.brood ? COL.brood.y : 0;
     const gU = cs.length ? nestTemp(Math.max(...cs)) - nestTemp(by) : 0, gD = cs.length ? nestTemp(Math.min(...cs)) - nestTemp(by) : 0;
     const warm = gU > (COL.warm === 'w' ? 0.5 : 1) ? 'w' : gD > (COL.warm === 'k' ? 0.5 : 1) ? 'k' : ''; COL.warm = warm; const key = COL.chambers.length + warm + (dry ? 'd' : ''); if (COL.brood && key !== COL.zoneKey) { COL.zoneKey = key; broodZones(); } }
-  COL.stim.forage = Math.min(1, Math.max(0, 1 - avgRes / BIO.resMax) * 1.6 + COL.thirst * 0.8 + (hungryL && store < 0.1 ? 0.4 : 0) + (COL.queen && COL.queen.res < 20 ? 0.3 : 0));
+  COL.stim.forage = Math.min(1, Math.max(0, 1 - avgRes / BIO.resMax) * 1.6 + COL.thirst * 0.8 + (hungryL && store < 0.05 * hungryL ? 0.4 : 0) + (COL.queen && COL.queen.res < 20 ? 0.3 : 0));
   // nest size follows the colony (Tschinkel 2004; Rasse & Deneubourg 2001; Toffin et al. 2010: 50 L. niger stop at
   // ~16 cm² in a thin arena): digging fades once the nest offers its target volume, and picks up again as the colony grows
   nestVolumeStep();
@@ -1633,6 +1698,7 @@ function colonyStimuli() {
   // a further chamber once the colony needs room and every chamber so far is dug out
   if (lack < 0.05) COL.wantChamber = false; // the room was found by widening
   if (COL.brood && lack > 0.15 && !COL.wantChamber) { const open = COL.chambers.find(c => !c.dug); COL.wantChamber = !open || chamberDug(open) > 0.6 && COL.chambers.every(c => c.dug); }
+  exit2Update(w.length);
 }
 // in-nest recruitment: a forager back from food excites the nestmates she touches; they leave and follow her trail
 // (Lasius niger mass recruitment: trail plus stimulation in the nest, Beckers et al. 1989/1992). Older workers respond more readily.
@@ -1711,14 +1777,14 @@ function actWorker(a) {
   switch (a.state) { // finishing timed actions
     case 'dig': {
       const t = a.target;
-      if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
+      if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; digLog(x, y, z); pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
     case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig' && Math.random() < 0.3) { a.state = 'groom'; return rnd(5, 20); } return 0.2; // now and then she cleans the sand off after a load, but builders do not rest (user's choice), so the nest grows faster than in reality
-    case 'drink': { const f = a.target; if (f && f.mg > 0) {
+    case 'drink': { const f = a.target; if (f && food.includes(f) && f.mg > 0) {
       if (f.type === 'water') { const mg = Math.min(BIO.crop - a.wcrop, f.mg); a.wcrop += mg; f.mg -= mg; foundFood(a, f); }
       else if (f.type === 'fruit') { const j = Math.min(1, f.wmg / 85), mg = Math.min(BIO.crop - a.crop, f.mg, 0.03 * j), w = Math.min(BIO.crop - a.wcrop, f.wmg); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop += w; f.wmg -= w; foundFood(a, f); } // juice: 10-12 % sugar, ~0.03 mg in a 0.3 mg load; a dried piece gives little
-      else { const mg = Math.min(BIO.crop - a.crop, f.mg); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop = Math.min(BIO.crop, a.wcrop + 1.5 * mg); foundFood(a, f); } } /* honey water: ~1.5 mg water with every mg of sugar */ a.fromFood = true; a.odoF = 0; a.exit = null; a.state = 'go'; a.h.negate(); return 0.2; }
+      else { const mg = Math.min(BIO.crop - a.crop, f.mg); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop = Math.min(BIO.crop, a.wcrop + 1.5 * mg); foundFood(a, f); } /* honey water: ~1.5 mg water with every mg of sugar */ a.fromFood = true; a.odoF = 0; } else a.layQ = 0; a.exit = null; a.state = 'go'; a.h.negate(); return 0.2; }
     case 'cut': { const f = a.target; if (f && f.mg > 0) { const mg = Math.min(BIO.piece, f.mg); f.mg -= mg; a.load = {kind: 'protein', mg}; if (f.patho) a.spo += 0.3; foundFood(a, f); a.fromFood = true; a.odoF = 0; a.exit = null; } a.state = 'go'; a.h.negate(); return 0.2; }
     case 'takeProt': { const f = a.target; if (f && food.includes(f) && !f.carried && f.mg > 0.01 && !a.load) { const mg = Math.min(2 * BIO.feedLarva, f.mg); f.mg -= mg; a.load = {kind: 'protein', mg}; } a.state = 'go'; return 0.3; }
     case 'grab': { const f = a.target; if (f && food.includes(f) && !f.carried && mmDist(f, a) < 2.5) { a.load = {kind: 'prey', ref: f, mg: f.mg}; f.carried = a; f.mg0 = f.mg; foundFood(a, f, true); if (f.patho) a.spo += 0.3; a.fromFood = true; a.odoF = 0; a.exit = null; } a.state = 'go'; a.h.negate(); return 0.2; }
@@ -1763,7 +1829,7 @@ function actWorker(a) {
     }
     case 'groom': a.spo *= 0.7; a.state = 'go'; break; // self-grooming takes off half the spores
     case 'rest': case 'groomQ': case 'antenna': case 'troph': case 'allogroom': case 'guard': case 'guardA': a.state = 'go'; break;
-    case 'milk': { const f = a.target; if (f && food.includes(f) && f.mg > 0) { const mg = Math.min(BIO.crop - a.crop, f.mg, 0.06); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop = Math.min(BIO.crop, a.wcrop + 5 * mg); foundFood(a, f); a.fromFood = true; } a.state = 'go'; return 0.3; } // honeydew (80-90 % water): drops taken straight from the aphids' anus
+    case 'milk': { const f = a.target; if (f && food.includes(f) && f.mg > 0) { const mg = Math.min(BIO.crop - a.crop, f.mg, 0.06); a.crop += mg; a.tripSug = (a.tripSug || 0) + mg; f.mg -= mg; a.wcrop = Math.min(BIO.crop, a.wcrop + 5 * mg); foundFood(a, f); a.odoF = 0; a.fromFood = true; } a.state = 'go'; return 0.3; } // honeydew (80-90 % water): drops taken straight from the aphids' anus
   }
   if (pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA) > 0.3 && a.task !== 'undertake' && !a.queen && simNow - (a.calmAt || -1e9) > 120) { a.state = 'alarm'; a.calmAt = simNow + rnd(60, 180); return 0.1; }
   if (a.infAt && simNow > a.dieAt - DAY && !a.carry) { // in her last day a sick worker leaves the nest and dies away from it (shown in Temnothorax, Heinze & Walter 2010, and Formica, Bos et al. 2012; for Lasius a transfer)
@@ -1780,7 +1846,7 @@ function actWorker(a) {
   if (Math.random() < ANT.pGroom * 0.05 + (a.spo > 0.1 ? 0.3 : 0)) { a.state = 'groom'; return rnd(...ANT.groom); }
   if (a.helpUntil && simNow > a.helpUntil && !a.carry && !a.load) { if (a.task === 'dig') { a.task = a.prevTask || 'idle'; a.taskSince = a.prevSince ?? simNow; } a.helpUntil = 0; } // her task keeps its age, so the usual task choice still comes due // back to her own task after helping to dig (unless she was given another one meanwhile)
   if (a.task === 'idle' && (under || !COL.brood) && Math.random() < 0.1) { if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
-  if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage' && a.task !== 'tend') chooseTask(a);
+  if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage' && a.task !== 'tend' && !a.ex2) chooseTask(a); // the crew of the second entrance stays until it is open
   // a full crop: share it out in the nest
   if ((a.crop > 0.05 || a.task === 'forage' && a.wcrop > 0.05 && a.fromFood) && !a.load && (a.task === 'forage' || a.task === 'nurse')) { // water carriers too: they bring it home and hand it out
     if (a.crop > 0.05 && under && COL.settled && mmDist(a, COL.brood) < 4 && COL.queen && !COL.queen.dead && COL.queen.res + COL.queen.crop * BIO.mgDays < BIO.queenResMax * 0.8) {
@@ -1809,7 +1875,7 @@ function actWorker(a) {
       if (a.crop > 0.05) { if (a.fromFood) { COL.inSug += a.tripSug || 0; a.tripSug = 0; endTrip(a); } return antMove(a, {}); }
       if (a.fromFood) endTrip(a);
       if (a.tripDone && under) { a.tripDone = false; if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(30, 300) * (1.5 - Math.min(1, COL.stim.forage)); } // a short pause between trips (~1-5 min)
-      if (under) return antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4});
+      if (under) { a.exit = null; return antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4}); } // a new trip: the last one's exit and start time no longer count (else she gave up at once)
       if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.since = simNow; a.emptyAt = 0; if (a.recr) a.giveUp = simNow + rnd(180, 300); }
       if (simNow - a.since > 20 * 60 || a.giveUp && simNow > a.giveUp) { a.recr = false; a.giveUp = 0; a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // give up, go home
       let near = null, nd = 1e9; const thirsty = a.wat < 0.4 * BIO.watMax || COL.thirst > 0.5; // food within reach of the antennae
@@ -1822,10 +1888,10 @@ function actWorker(a) {
       if (a.mem && simNow - a.mem.at > DAY) a.mem = null; // forgotten
       if (a.mem && mmDist(a, a.mem) - (a.mem.r || 0) < 2 || fH * PSZ * voxMM < 2.5) { // at the source (remembered or the end of the trail) and nothing there
         if (!a.emptyAt) a.emptyAt = simNow + rnd(60, 180);
-        else if (simNow > a.emptyAt) { a.mem = null; a.emptyAt = 0; a.ignoreT = simNow + 30 * 60; a.recr = false; a.giveUp = 0; a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // gives up: home, and the stale trail no longer draws her out
+        else if (simNow > a.emptyAt) { fForget(a); a.mem = null; a.emptyAt = 0; a.ignoreT = simNow + 30 * 60; a.recr = false; a.giveUp = 0; a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // gives up: home, and the stale trail no longer draws her out
         return antMove(a, {noise: 2.6, trail: 1}); // searching around the empty spot
       }
-      if (T > 0.5 && fH < 1e8) {
+      if (T > 0.2 && fH < 1e8) { // one forager's way home is enough to follow (Beckers et al. 1989/1992)
         if (Math.random() < 0.015 * voxMM) a.offT = simNow + rnd(3, 10); // losing the trail now and then (~15 % per cm): exploration, shortcuts
         const n = a.mem ? Math.min(4, a.mem.n) : 0; // experience: route memory wins over the trail (Grüter et al. 2011)
         a.lastT = {x: a.x, y: a.y, z: a.z, t: simNow}; return antMove(a, {field: fGet, trail: 2 / (1 + 0.3 * n), noise: 1.2, to: a.mem, toW: 0.6 + 0.4 * n}); // on the trail
@@ -1883,14 +1949,29 @@ function actWorker(a) {
           if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = COL.brood ? {...a.exit} : {...COL.site}; a.dropDist = rnd(6, 18) / voxMM; } // crater wall 1-2 cm from the hole; founders all return to the one shaft
           // she drops where others dropped shortly before (pellets carry a pheromone: P ∝ 1 + k·tanh(S), Khuong et al. 2016), at the latest at her own distance
           const dd = Math.hypot(a.x - a.exit.x, a.z - a.exit.z), S = dd > 4 / voxMM ? pGet(pherS, pherSt, pIdx(a.x, a.y, a.z), 1000) : 0;
-          if ((dd >= a.dropDist || Math.random() < 0.3 * Math.tanh(S * 0.5)) && Math.hypot(a.x - COL.site.x, a.z - COL.site.z) * voxMM >= 8 && Math.hypot(a.x - a.home.x, a.z - a.home.z) * voxMM >= 8 && (!COL.brood || mmDist(a, COL.brood) >= 6)) { a.state = 'drop'; return ANT.drop; } // never at the mouth of the shaft: loose spoil would roll back in
+          if ((dd >= a.dropDist || Math.random() < 0.3 * Math.tanh(S * 0.5)) && Math.hypot(a.x - COL.site.x, a.z - COL.site.z) * voxMM >= 8 && (!COL.exit2 || !COL.exit2.done || Math.hypot(a.x - COL.exit2.x, a.z - COL.exit2.z) * voxMM >= 8) && Math.hypot(a.x - a.home.x, a.z - a.home.z) * voxMM >= 8 && (!COL.brood || mmDist(a, COL.brood) >= 6)) { a.state = 'drop'; return ANT.drop; } // never at the mouth of the shaft: loose spoil would roll back in
           return antMove(a, {away: a.exit});
         }
         // after long carrying she may leave the load inside, but only in a tunnel away from brood and chambers (L. niger
         // backfills old galleries, never the brood rooms), preferably in a dead end where it blocks nobody
         const carried = simNow - a.since, Sin = carried > 120 ? pGet(pherS, pherSt, pIdx(a.x, a.y, a.z), 1000) : 0;
-        if ((carried > 300 || Sin > 0.5) && (!COL.brood || mmDist(a, COL.brood) >= 6) && !inChamber(a.x, a.y, a.z) && (carried > 900 || freeFrac(a) < 0.7 * TUN_FRAC)) { if (window.__dropHook) window.__dropHook(a); a.state = 'drop'; return ANT.drop; }
+        if ((carried > 300 || Sin > 0.5) && (!COL.brood || mmDist(a, COL.brood) >= 6) && !inChamber(a.x, a.y, a.z) && !(COL.exit2 && !COL.exit2.done && COL.exit2.pc.has(pIdx(a.x, a.y, a.z))) && (carried > 900 || freeFrac(a) < 0.7 * TUN_FRAC)) { if (window.__dropHook) window.__dropHook(a); a.state = 'drop'; return ANT.drop; }
         return antMove(a, {field: i => pherH[i], up: 0.8, to: a.home, toW: 0.5});
+      }
+      const E = a.ex2 && COL.exit2 && !COL.exit2.done ? COL.exit2 : null;
+      if (E) { // the second entrance's crew: to the end of their gallery (at first the nearest part of the nest) and on up towards the spot
+        const face = E.tip || {x: E.sx, y: E.sy, z: E.sz};
+        if (!under) return goHome(a, {toW: 1.3});
+        if (mmDist(a, face) > ANT.reach + 1.5) return antMove(a, {to: face, toW: 1.5, noise: 1.2, dig: true});
+        if (Math.random() < 0.05 * digMoist() * 4) { // biting on: the gallery's axis points at the spot on the surface
+          const c = freeCentre(a.x, a.y, a.z), sh = freeShape(c, a.h); Object.assign(c, sh);
+          let gx = E.x - c.x, gy = E.y - c.y, gz = E.z - c.z; const gl = Math.hypot(gx, gy, gz) || 1; gx /= gl; gy /= gl; gz /= gl;
+          c.ax = gx; c.ay = gy; c.az = gz; a.h.set(gx, gy, gz);
+          let t = pickDigCell(a, 'tunnel', c); if (t < 0) t = pickDigCell(a, 'bud');
+          if (window.__evalHook) window.__evalHook(a, 'exit2', sh.f, 1);
+          if (t >= 0) { const X = t % VX, Y = ((t / VX) | 0) % VY, Z = (t / SXY) | 0; E.tip = {x: X, y: Y, z: Z}; E.last = simNow; E.pc.add(pIdx(X, Y, Z)); if (window.__digHook) window.__digHook(a, t, 'exit2', sh.f); a.target = t; a.state = 'dig'; return digTime(); }
+        }
+        return antMove(a, {to: {x: E.x, y: E.y, z: E.z}, toW: 0.6, noise: 1.5, dig: true});
       }
       let free = 0; for (const n of N26) if (antFree(a.x + n[0], a.y + n[1], a.z + n[2])) free++;
       const D = pGet(pherD, pherDt, pIdx(a.x, a.y, a.z), ANT.tauD);
@@ -1950,7 +2031,7 @@ function actWorker(a) {
     }
     case 'tend': { // aphid herder: stays with the aphids, milks honeydew drop by drop and guards them (Lasius niger tends aphids; Stadler & Dixon 2005)
       const f = a.tendF;
-      if (!f || !food.includes(f) || simNow > a.tendUntil || a.crop >= 0.9 * BIO.crop) { a.task = 'forage'; a.tendF = null; a.taskSince = simNow; return 0.5; } // full or relieved: home as a forager, the crop goes in
+      if (!f || !food.includes(f) || simNow > a.tendUntil || a.crop >= 0.9 * BIO.crop) { if (!f || !food.includes(f)) a.layQ = 0; a.task = 'forage'; a.tendF = null; a.taskSince = simNow; return 0.5; } // full or relieved: home as a forager, the crop goes in
       if (mmDist(a, f) - f.r > 1.5) return under ? antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4}) : antMove(a, {to: f, toW: 2.5});
       if (f.mg > 0.005) { a.target = f; a.state = 'milk'; return rnd(30, 90); }
       a.state = Math.random() < 0.3 ? 'groom' : 'guardA'; return rnd(20, 90);
@@ -2033,7 +2114,7 @@ function eclose(b) { // a new worker leaves the cocoon (helped by nurses)
 function antAct(a) {
   simNow = a.t;
   if (a.dead) return 3600;
-  if (a.fromFood && a.task !== 'forage' && a.task !== 'tend') { COL.inSug += a.tripSug || 0; a.tripSug = 0; a.fromFood = false; a.layQ = 0; } // only a forager on her way home from a source marks the food trail; a change of task ends the trip
+  if (a.task !== 'forage' && a.task !== 'tend') { if (a.fromFood) { COL.inSug += a.tripSug || 0; a.tripSug = 0; a.fromFood = false; } a.layQ = 0; } // only a forager on her way home from a source marks the food trail; a change of task ends the trip
   if (!vin(a.x, a.y, a.z)) { a.x = Math.max(0, Math.min(VX - 1, a.x)); a.y = Math.max(0, Math.min(VY - 1, a.y)); a.z = Math.max(0, Math.min(VZ - 1, a.z)); return 0.05; }
   const i = a.x + a.y * VX + a.z * SXY;
   if (vox[i] || obj[i]) { // buried: alarm, take the grain if possible, otherwise squeeze into free space
@@ -2630,7 +2711,7 @@ function monSample() {
     dug: COL.dugN * voxMM ** 3, crum: crumN, fin: COL.inProt + COL.inSug, eggs: COL.eggsLaid, dH: COL.deaths.hunger, dA: COL.deaths.age, dT: COL.deaths.thirst, dD: COL.deaths.disease, inf: ants.filter(a => !a.dead && a.infAt).length, wat: w.reduce((s, a) => s + a.wat, 0) / Math.max(1, w.length),
     res: w.reduce((s, a) => s + a.res, 0) / Math.max(1, w.length), qres: q ? q.res / BIO.queenResMax : 0,
     store: food.filter(f => f.inside && f.type === 'protein' && !f.mouldy).reduce((s, f) => s + f.mg, 0),
-    dig: task('dig'), forage: task('forage'), nurse: task('nurse')};
+    dig: task('dig'), forage: task('forage'), nurse: task('nurse'), sites: digSites()};
 }
 function monTick() {
   if (simNow >= MON.next) {
@@ -2728,6 +2809,7 @@ const MON_TILES = [
   ['Arbeiterinnen', s => s.w, v => nfI(v)],
   ['Brut (Eier · Larven · Puppen)', s => s.eg + s.la + s.pu, (v, s) => `${s.eg} · ${s.la} · ${s.pu}`],
   ['Nest', s => s.void, (v, s) => nfI(v) + ' / ' + nfI(s.target) + ' mm³'],
+  ['Aktive Grabstellen (10 min)', s => s.sites || 0, (v, s) => nfI(v) + (COL.exit2 ? COL.exit2.done ? ' · 2 Eingänge' : ' · 2. Eingang im Bau' : '')],
   ['Grabrate (6 h)', (s, p) => monRate(s, p, 'dug', 6), v => v.toFixed(1).replace('.', ',') + ' mm³/h'],
   ['Futtereintrag (24 h)', (s, p) => monRate(s, p, 'fin', 24) * 24, v => v.toFixed(1).replace('.', ',') + ' mg/Tag'],
   ['Protein im Nest', s => s.store, v => v.toFixed(2).replace('.', ',') + ' mg'],
@@ -3197,7 +3279,7 @@ const phMat = new THREE.ShaderMaterial({uniforms: {uSize: {value: 1}}, transpare
   vertexShader: 'attribute vec4 color; varying vec4 vC; uniform float uSize; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv; gl_PointSize = max(2.0, uSize/-mv.z); }',
   fragmentShader: 'varying vec4 vC; void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d)*4.0; if(r > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a*(1.0 - r*r)*0.85); }'});
 const phPts = new THREE.Points(phGeo, phMat); phPts.frustumCulled = false; phPts.renderOrder = 4; phPts.visible = false; terr.add(phPts);
-const PH = {D: [1, 0.54, 0.12], T: [0.29, 0.66, 1], F: [0.24, 0.88, 0.48], A: [1, 0.18, 0.29], H: [0.21, 0.88, 0.88], B: [0.75, 0.44, 1], M: [1, 0.82, 0.25]};
+const PH = {D: [1, 0.54, 0.12], S: [0.62, 0.42, 0.24], T: [0.29, 0.66, 1], F: [0.24, 0.88, 0.48], A: [1, 0.18, 0.29], H: [0.21, 0.88, 0.88], B: [0.75, 0.44, 1], M: [1, 0.82, 0.25]};
 let pherView = 'off', phNext = 0;
 try { pherView = localStorage.getItem('ameisenfarm-pheromones') || 'off'; } catch (e) {}
 $('#phersel').value = pherView;
@@ -3205,7 +3287,7 @@ const setPherView = v => { pherView = v; phPts.visible = v !== 'off'; $('#pherle
 $('#phersel').addEventListener('change', e => setPherView(e.target.value)); setPherView(pherView);
 function pherViewUpdate(now) {
   if (pherView === 'off' || now < phNext) return; phNext = now + 250;
-  const on = k => pherView === k || (pherView === 'all' && k !== 'H' && k !== 'B' && k !== 'M') || (pherView === 'R' && (k === 'H' || k === 'B'));
+  const on = k => pherView === k || (pherView === 'all' && 'DSTA'.includes(k)) || (pherView === 'R' && 'HBF'.includes(k)) || (pherView === 'D' && k === 'S'); // F is route knowledge (trail direction), not a substance
   const cs = PSZ * VOX, x0 = -volSize.x / 2 + cs / 2, y0 = T + cs / 2, z0 = -volSize.z / 2 + cs / 2, sat = v => v / (v + 1);
   const t = antClock, N = PX * PY * PZ; let n = 0;
   for (let i = 0; i < N && n < PH_MAX; i++) {
@@ -3213,7 +3295,8 @@ function pherViewUpdate(now) {
     const add = (c, w) => { w = (w - 0.3) / 0.7; if (w < 0.05) return; r += c[0] * w; g += c[1] * w; b += c[2] * w; a = Math.max(a, w); }; // only fresh or reinforced signals: one old passage fades from view well before it is gone
     if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.25));
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
-    if (on('F') && pherF[i] < 1e8) add(PH.F, Math.exp(-(t - pherFt[i]) / (ANT.tauF / 4)));
+    if (on('S') && pherS[i]) add(PH.S, sat(pGet(pherS, pherSt, i, 1000) * 0.5));
+    if (on('F') && pherF[i] < 1e8 && t - pherFt[i] < ANT.tauT) { const T = tGet(i); if (T > 0.2) add(PH.F, 0.4 + 0.5 * sat(T * 0.25)); }
     if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, ANT.tauA) * 1.5));
     if (on('M') && pherM[i]) add(PH.M, sat(pGet(pherM, pherMt, i, ANT.tauM) * 0.2));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
