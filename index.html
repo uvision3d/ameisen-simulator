@@ -1473,7 +1473,7 @@ const trapped = v => { const i = v.x + v.y * VX + v.z * SXY; if (vox[i] || obj[i
 function routeForget(b) {
   const m = Math.ceil(2 / voxMM), q = v => Math.max(0, (v / PSZ) | 0);
   const x0 = q(b[0] - m), y0 = q(b[1] - m), z0 = q(b[2] - m), x1 = Math.min(PX - 1, q(b[3] + m)), y1 = Math.min(PY - 1, q(b[4] + m)), z1 = Math.min(PZ - 1, q(b[5] + m));
-  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; pherT[i] = pherD[i] = pherS[i] = pherA[i] = 0; }
+  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; pherT[i] = pherD[i] = pherS[i] = 0; }
   COL.routeForgot = (COL.routeForgot || 0) + 1;
 }
 onCrumble = routeForget;
@@ -1504,7 +1504,7 @@ function antMove1(a, o) {
     const dx = n[4], dy = n[5], dz = n[6], dn = dx * gX + dy * gY, pi = pIdx(x, y, z); // dn > 0: downwards
     let s = 1.6 * (dx * a.h.x + dy * a.h.y + dz * a.h.z) + (Math.random() - 0.5) * (o.noise || 1.4);
     if (sandContact(x, y, z)) s += 0.3;
-    { const T = tGet(pi); s += (o.trail || (a.task === 'forage' ? 0.4 : 0)) * T * T / (T * T + 9); } // only foragers are drawn along the trail // trail attraction, sigmoid in strength (Deneubourg et al. 1990)
+    { const T = tGet(pi); s += (o.trail ?? (a.task === 'forage' ? 0.4 : 0)) * T * T / (T * T + 9); } // only foragers are drawn along the trail // trail attraction, sigmoid in strength (Deneubourg et al. 1990)
     if (o.field) { const fn = o.field(pi); s += fn < 1e8 ? (fC < 1e8 ? 2.2 * Math.tanh((fC - fn) * 0.6) : 1) : -0.4; }
     if (o.up) s -= o.up * dn; if (o.down) s += o.down * dn;
     if (o.to) { const tx = o.to.x - a.x, ty = o.to.y - a.y, tz = o.to.z - a.z, tl = Math.hypot(tx, ty, tz) || 1; s += (o.toW || 1.3) * (dx * tx + dy * ty + dz * tz) / tl; }
@@ -1540,7 +1540,7 @@ function antMove1(a, o) {
   } else a.jam = 0;
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
   if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
-  const lq = a.task !== 'forage' ? 0 : a.fromFood ? a.layQ : nowOut && a.mem && a.crop < 0.05 && !a.load ? 0.3 * a.lay * Math.min(1, Math.max(0, (COL.stim.forage - 0.1) / 0.4)) : 0; // herders at the aphids do not mark; on the way out by the colony's hunger now (Beckers et al. 1992)
+  const lq = a.task !== 'forage' ? 0 : a.fromFood ? a.layQ : nowOut && a.mem && !a.emptyAt && a.crop < 0.05 && !a.load ? 0.3 * a.lay * (a.memQ ?? 1) * Math.min(1, Math.max(0, ((a.memP ? Math.max(COL.stim.forage, COL.protHunger || 0) : COL.stim.forage) - 0.1) / 0.4)) : 0; // herders at the aphids do not mark; on the way out by the colony's hunger now (Beckers et al. 1992)
   if (lq > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
     { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, st * lq * (0.5 + 0.5 * M / (M + 5)) / (CROWD.on ? 1 + 0.3 * (a.onc || 0) : 1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less where she meets many nestmates head-on (Czaczkes et al. 2013, factor 0.3 per encounter estimated; with crowding off: less on a strong trail as a stand-in)
   }
@@ -1568,7 +1568,7 @@ function foundFood(a, f, gone) {
   a.mem = gone ? null : {x: f.x, y: f.y, z: f.z, r: f.r || 0, at: simNow, n: same ? a.mem.n + 1 : 1};
   const left = gone ? 0 : f.type === 'honeydew' ? Math.min(1, f.n / 20) : Math.min(1, f.mg / 1.0), full = f.type === 'sugar' || f.type === 'fruit' ? Math.min(1, a.crop / BIO.crop) : f.type === 'water' ? Math.min(1, 2 * (COL.thirst || 0)) : 1; // a crop not filled: less trail (Mailleux et al. 2000)
   const hu = f.type === 'protein' ? Math.max(COL.stim.forage, COL.protHunger || 0) : COL.stim.forage; // protein: the larvae's need counts too (Portha et al. 2002)
-  a.layQ = a.lay * Math.min(1, Math.max(0, (hu - 0.1) / 0.4)) * left * full; // a sated colony lays no trail: hunger threshold (Mailleux, Detrain & Deneubourg 2006; threshold and slope estimated)
+  a.layQ = a.lay * Math.min(1, Math.max(0, (hu - 0.1) / 0.4)) * left * full; a.memQ = left; a.memP = f.type === 'protein'; // what she knows of the source, for marking on the way out // a sated colony lays no trail: hunger threshold (Mailleux, Detrain & Deneubourg 2006; threshold and slope estimated)
   a.recruitN = 0; a.recr = false; a.giveUp = 0; a.emptyAt = 0;
 }
 function goHome(a, o) {
@@ -1584,7 +1584,7 @@ function goHome(a, o) {
 // task allocation: response thresholds that shift with age (young: brood care, middle: building, old: foraging)
 function chooseTask(a) {
   const s = COL.stim, day = daylight(simNow), age = a.age + (simNow - a.born) / DAY;
-  if (COL.guardNeed > 0 && age > 15 && age < 90 && Math.random() < 0.5) { COL.guardNeed--; a.guardE = guardSpot(); a.guardAt = 0; a.task = 'guard'; a.taskSince = simNow; a.state = 'go'; dropClaim(a); a.retinue = 0; return; }
+  if (COL.guardNeed > 0 && age > 15 && age < 90 && Math.random() < 0.5) { COL.guardNeed--; a.guardE = guardSpot(); a.guardAt = 0; a.homeTries = 0; a.task = 'guard'; a.taskSince = simNow; a.state = 'go'; dropClaim(a); a.retinue = 0; return; }
   const th = {nurse: age < 25 ? 0.15 : 0.6, dig: (age > 12 && age < 90 ? 0.25 : 0.55) * (a.dk || 1), forage: age > 40 ? 0.15 : 0.75};
   const w = {nurse: s.nurse, dig: s.dig, forage: s.forage * (0.75 + 0.25 * day)}, p = {idle: 0.35 + 0.15 * (1 - day)};
   for (const k in w) p[k] = w[k] * w[k] / (w[k] * w[k] + th[k] * th[k]);
@@ -1632,16 +1632,24 @@ function digSites() {
 // entrances obliquely upwards, away from the nearest entrance; where it breaks through follows from that (ants have no map;
 // new openings most likely arise from inside, when a gallery reaches the surface). Given up after 6 h without progress or 3 days.
 function topAt(x, z) { let y = VY - 1; while (y > 0 && !vox[x + (y - 1) * VX + z * SXY]) y--; return y; } // first free cell above the sand column
-const entrances = () => [{x: COL.site.x, z: COL.site.z}, ...(COL.exits || [])];
+const entrances = () => [COL.site, ...(COL.exits || []).filter(e => !e.closed)];
 const exitsWanted = n => 1 + (n >= 50 ? 1 : 0) + (n >= 200 ? 1 : 0);
-function guardSpot() { const E = entrances(), n = E.map(() => 0); for (const b of ants) if (!b.dead && b.task === 'guard') n[Math.min(E.length - 1, b.guardE || 0)]++; let k = 0; for (let i = 1; i < E.length; i++) if (n[i] < n[k]) k = i; return k; } // the entrance with the fewest guards
+function guardSpot() { const E = entrances(), n = E.map(e => ants.filter(b => !b.dead && b.task === 'guard' && (b.guardE || COL.site) === e).length); let k = 0; for (let i = 1; i < E.length; i++) if (n[i] < n[k]) k = i; return E[k]; } // the open entrance with the fewest guards
+function entOpen(e) { // is there still an opening: an open cell within 3 mm that touches the open air
+  const r = Math.round(3 / voxMM), y0 = Math.max(1, Math.round(VYS - 14 / voxMM));
+  for (let z = Math.max(1, e.z - r); z <= Math.min(VZ - 2, e.z + r); z++) for (let x = Math.max(1, e.x - r); x <= Math.min(VX - 2, e.x + r); x++) for (let y = y0; y < VY - 1; y++) {
+    if (!antFree(x, y, z) || outside(x, y, z)) continue;
+    for (const f of FACES) if (antFree(x + f[0], y + f[1], z + f[2]) && outside(x + f[0], y + f[1], z + f[2])) return true;
+  }
+  return false;
+}
 function ex2Pick() { // start: a gallery 8+ mm deep (no chamber, 10+ mm from the brood) as far as possible from every entrance
   const ents = entrances(), m = 8 / voxMM; let best = null, bs = -1e9;
   for (let pz = 0; pz < PZ; pz++) for (let py = 0; py < PY; py++) for (let px = 0; px < PX; px++) {
     const i = px + py * PX + pz * PX * PY; if (pherH[i] > 1e8) continue;
     const x = px * PSZ + (PSZ >> 1), y = py * PSZ + (PSZ >> 1), z = pz * PSZ + (PSZ >> 1), dep = (VYS - y) * voxMM;
     if (!vin(x, y, z) || dep < 8 || x < m || x > VX - 1 - m || !antFree(x, y, z) || inChamber(x, y, z) || mmDist({x, y, z}, COL.brood) < 10) continue;
-    if ((COL.ex2Bad || []).some(b => Math.abs(b - x) * voxMM < 5)) continue;
+    if ((COL.ex2Bad || []).some(b => simNow - b.at < 3 * DAY && Math.abs(b.x - x) * voxMM < 5)) continue; // failed starts are avoided for 3 days
     let dmin = 1e9, side = 1; for (const e of ents) { const d = Math.abs(x - e.x) * voxMM; if (d < dmin) { dmin = d; side = Math.sign(x - e.x) || (x < VX / 2 ? 1 : -1); } }
     const sc = dmin - 0.3 * dep; if (sc > bs) { bs = sc; best = {sx: x, sy: y, sz: z, side, dmin}; }
   }
@@ -1650,26 +1658,32 @@ function ex2Pick() { // start: a gallery 8+ mm deep (no chamber, 10+ mm from the
 function exit2Update(nw) {
   let E = COL.exit2;
   const free = () => { for (const a of ants) a.ex2 = false; };
-  if (E && (simNow - E.last > 6 * HOUR || simNow - E.at > 3 * DAY)) { if (digMoist() > 0.2) (COL.ex2Bad = COL.ex2Bad || []).push(E.sx); COL.exit2 = E = null; free(); } // stuck: start elsewhere (not counted in sand too dry or wet to dig)
+  if (simNow > (COL.entCheck || 0)) { COL.entCheck = simNow + HOUR; for (const e of COL.exits || []) e.closed = !entOpen(e); } // a buried extra entrance no longer counts (and may be dug anew elsewhere)
+  if (E && (simNow - E.last > 6 * HOUR || simNow - E.at > 3 * DAY)) { ex2Fail(E); E = null; } // stuck: start elsewhere (not counted in sand too dry or wet to dig)
   if (!E) {
     if (COL.stage < 2 || !COL.brood || entrances().length >= exitsWanted(nw) || simNow < (COL.ex2Next || 0)) return;
     const b = ex2Pick(); if (!b) { COL.ex2Next = simNow + HOUR; return; }
-    E = COL.exit2 = Object.assign(b, {at: simNow, last: simNow, tip: null, best: 1e9, lat: 0.5, fails: 0, pc: new Set()}); ex2Field(E);
+    E = COL.exit2 = Object.assign(b, {at: simNow, last: simNow, tip: null, best: -1e9, rest: 1e9, lat: 0.5, fails: 0, pc: new Set()}); ex2Field(E);
   }
-  if (ex2Open(E)) { ex2Done(E); return; }
+  if (!E) return;
+  const op = ex2Open(E); if (op === 1) { ex2Done(E); return; } if (op === 2) { ex2Fail(E); return; }
   if (simNow - (E.fAt || 0) > 1800) ex2Field(E);
   for (const a of ants) if (a.ex2 && (a.dead || a.task !== 'dig')) a.ex2 = false;
   let n = ants.filter(a => a.ex2).length;
   const want = a => !a.dead && !a.queen && !a.ex2 && !a.helpUntil && !a.carry && !a.load;
   for (const pass of [a => a.task === 'dig' && a.dk < 1, a => a.task === 'dig', a => a.task === 'idle']) for (const a of ants) { if (n >= 4) break; if (want(a) && pass(a)) { a.ex2 = true; if (a.task !== 'dig') { a.task = 'dig'; a.taskSince = simNow; a.state = 'go'; } n++; } }
 }
-function ex2Open(E) { // broken through: the gallery's end itself, or a face neighbour of it, is open air at the surface, away from the other entrances
-  const t = E.tip; if (!t || !antFree(t.x, t.y, t.z) || entrances().some(e => Math.hypot(t.x - e.x, t.z - e.z) * voxMM < 10)) return false;
-  if (outside(t.x, t.y, t.z)) return true;
-  for (const f of FACES) { const X = t.x + f[0], Y = t.y + f[1], Z = t.z + f[2]; if (vin(X, Y, Z) && antFree(X, Y, Z) && outside(X, Y, Z)) return true; }
-  return false;
+function ex2Open(E) { // 1: broken through (the gallery's end itself, or a face neighbour of it, is open air at the surface); 2: but next to an entrance
+  const t = E.tip; if (!t || !antFree(t.x, t.y, t.z)) return 0;
+  let air = outside(t.x, t.y, t.z);
+  for (const f of FACES) { const X = t.x + f[0], Y = t.y + f[1], Z = t.z + f[2]; if (!air && vin(X, Y, Z) && antFree(X, Y, Z) && outside(X, Y, Z)) air = true; }
+  return !air ? 0 : entrances().some(e => Math.hypot(t.x - e.x, t.z - e.z) * voxMM < 10) ? 2 : 1;
 }
-function ex2Done(E) { (COL.exits = COL.exits || []).push({x: E.tip.x, z: E.tip.z, at: simNow}); COL.exit2 = null; for (const a of ants) a.ex2 = false; }
+function ex2Done(E) {
+  const e = {x: E.tip.x, z: E.tip.z, at: simNow}; (COL.exits = COL.exits || []).push(e); COL.exit2 = null; for (const a of ants) a.ex2 = false;
+  if (COL.midden && Math.hypot(COL.midden.x - e.x, COL.midden.z - e.z) * voxMM < 8) COL.midden = null; // no refuse pile at the new mouth: a new one is chosen
+}
+function ex2Fail(E) { if (digMoist() > 0.2) (COL.ex2Bad = COL.ex2Bad || []).push({x: E.sx, at: simNow}); COL.exit2 = null; for (const a of ants) a.ex2 = false; } // stuck or came out beside an entrance: start elsewhere (not counted in sand too dry or wet to dig)
 // the crew's way to the dig face: distance through the known galleries (breadth-first on the pheromone grid)
 let ex2F = null, ex2Q = null;
 function ex2Field(E) {
@@ -1783,7 +1797,7 @@ function actWorker(a) {
   switch (a.state) { // finishing timed actions
     case 'dig': {
       const t = a.target;
-      if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; digLog(x, y, z); if (a.ex2 && COL.exit2 && ex2Open(COL.exit2)) ex2Done(COL.exit2); pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
+      if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; digLog(x, y, z); if (a.ex2 && COL.exit2) { const op = ex2Open(COL.exit2); if (op === 1) ex2Done(COL.exit2); else if (op === 2) ex2Fail(COL.exit2); } pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
     case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig' && Math.random() < 0.3) { a.state = 'groom'; return rnd(5, 20); } return 0.2; // now and then she cleans the sand off after a load, but builders do not rest (user's choice), so the nest grows faster than in reality
@@ -1816,7 +1830,7 @@ function actWorker(a) {
     case 'alarm': { // alarm (Lasius: low concentration attracts, high excites; Wilson & Regnier 1971): nurses take the brood to safety, others come and dig the buried one out
       const A = pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA);
       if (simNow >= a.calmAt || A < 0.15) { a.state = 'go'; a.calmAt = simNow; return 0.1; }
-      { const dt = simNow - (a.aT || -1e9); a.aT = simNow; if (dt > 0 && dt < 5) pAdd(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA, 0.002 * dt); } // alarmed workers release a little alarm substance themselves (amplification, Wilson & Regnier 1971; 0.002/s estimated, kept below what sets off others on its own)
+      { const dt = simNow - (a.aT || -1e9); a.aT = simNow; if (dt > 0 && dt < 5 && !(a.load && a.load.kind === 'brood')) pAdd(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA, 0.002 * dt); } // alarmed workers release a little alarm substance themselves (amplification, Wilson & Regnier 1971; 0.002/s estimated, kept below what sets off others on its own)
       const near = COL.brood && COL.lastAlarm && mmDist(COL.lastAlarm, COL.brood) <= 10;
       if (a.task === 'nurse' && near) { // evacuation (Hölldobler & Wilson 1990): brood away from trouble close to the brood pile, deeper, never out
         if (a.load && a.load.kind === 'brood') return antMove(a, {alarm: true, down: 0.6, noise: 1.5});
@@ -1843,7 +1857,7 @@ function actWorker(a) {
     if (a.load) { a.state = a.load.kind === 'brood' ? 'putBrood' : 'dropLoad'; return 0.5; }
     dropClaim(a); a.retinue = 0; a.task = 'idle'; a.taskSince = simNow;
     if (under) return antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4});
-    if (COL.site && Math.hypot(a.x - COL.site.x, a.z - COL.site.z) * voxMM < 25) return antMove(a, {away: COL.site});
+    if (COL.site) { const e = entrances().reduce((m, e) => Math.hypot(a.x - e.x, a.z - e.z) < Math.hypot(a.x - m.x, a.z - m.z) ? e : m); if (Math.hypot(a.x - e.x, a.z - e.z) * voxMM < 25) return antMove(a, {away: e}); }
     a.state = 'rest'; return rnd(300, 1200);
   }
   const m = meet(a); if (m) return m;
@@ -1868,7 +1882,7 @@ function actWorker(a) {
       if (under) return antMove(a, {field: i => pherH[i], up: 0.6, to: a.home, toW: 0.5});
       if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.dropDist = rnd(15, 35) / voxMM; }
       if (COL.midden) { if (Math.hypot(a.x - COL.midden.x, a.z - COL.midden.z) < 2.5 / voxMM) { a.state = 'dropLoad'; return 1; } return antMove(a, {to: COL.midden, toW: 2}); } // the colony's refuse pile
-      if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist) { COL.midden = {x: a.x, y: a.y, z: a.z}; a.state = 'dropLoad'; return 1; }
+      if (Math.hypot(a.x - a.exit.x, a.z - a.exit.z) >= a.dropDist && entrances().every(e => Math.hypot(a.x - e.x, a.z - e.z) * voxMM >= 10)) { COL.midden = {x: a.x, y: a.y, z: a.z}; a.state = 'dropLoad'; return 1; }
       return antMove(a, {away: a.exit});
     }
     case 'forage': {
@@ -1975,12 +1989,13 @@ function actWorker(a) {
           if (CROWD.on && Math.random() < 0.3 && crowd(a, 4) >= 2) { a.h.negate(); a.backUntil = simNow + rnd(15, 40); a.backUp = true; COL.rev = (COL.rev || 0) + 1; COL.revTip = (COL.revTip || 0) + 1; return antMove(a, {}); } // a crowded gallery end: turn back as at any tip
           const c = freeCentre(a.x, a.y, a.z), sh = freeShape(c, a.h); Object.assign(c, sh);
           let gx = -gX + E.lat * E.side * -gY, gy = -gY + E.lat * E.side * gX; const gl = Math.hypot(gx, gy) || 1; gx /= gl; gy /= gl;
+          if (E.ax !== gx || E.ay !== gy) { E.ax = gx; E.ay = gy; E.best = -1e9; } // a new heading: progress is measured afresh
           c.ax = gx; c.ay = gy; c.az = 0; a.h.set(gx, gy, 0);
           let t = pickDigCell(a, 'tunnel', c); if (t < 0) t = pickDigCell(a, 'bud');
           if (window.__evalHook) window.__evalHook(a, 'exit2', sh.f, 1);
           if (t >= 0) {
-            const X = t % VX, Y = ((t / VX) | 0) % VY, Z = (t / SXY) | 0, d = topAt(X, Z) - Y;
-            E.pc.add(pIdx(X, Y, Z)); if (d < E.best) { E.best = d; E.tip = {x: X, y: Y, z: Z}; E.last = simNow; E.fails = 0; ex2Field(E); } // progress: the gallery's end comes closer to the surface
+            const X = t % VX, Y = ((t / VX) | 0) % VY, Z = (t / SXY) | 0, d = (X - E.sx) * gx + (Y - E.sy) * gy;
+            E.pc.add(pIdx(X, Y, Z)); if (d > E.best) { E.best = d; E.tip = {x: X, y: Y, z: Z}; E.rest = topAt(X, Z) - Y; E.last = simNow; E.fails = 0; ex2Field(E); } else E.fails += 0.25; // progress: further along the gallery's heading (not into a pit by the old entrance)
             if (window.__digHook) window.__digHook(a, t, 'exit2', sh.f); a.target = t; a.state = 'dig'; return digTime();
           }
           if (++E.fails > 15) { E.fails = 0; E.lat += 0.4; if (E.lat > 2) { E.lat = 0.5; E.side = -E.side; } } // blocked (a stone above): lean further aside, then try the other side
@@ -2037,12 +2052,12 @@ function actWorker(a) {
       return goHome(a, {toW: 1.3, dig: true});
     }
     case 'guard': { // a few workers wait just inside an entrance, touch every ant coming in (nestmate check by its odour) and are the first to meet an alarm
-      const ge = entrances()[a.guardE || 0] || entrances()[0];
-      if (!under) { a.home = {x: ge.x, y: topAt(ge.x, ge.z), z: ge.z}; return goHome(a); } // over the surface to her own entrance
+      if (!entrances().includes(a.guardE || COL.site)) a.guardE = guardSpot(); const ge = a.guardE || COL.site; // her entrance is buried: another one
+      if (!under) { if (a.homeTries > 30) { a.guardE = guardSpot(); a.homeTries = 0; } const g2 = a.guardE || COL.site; a.home = {x: g2.x, y: topAt(g2.x, g2.z), z: g2.z}; return goHome(a); } // over the surface to her own entrance
       const h = pherH[pIdx(a.x, a.y, a.z)], hm = h < 1e8 ? h * PSZ * voxMM : 1e9;
       if (!a.guardAt) a.guardAt = rnd(2, 8); // each guard has her own post 2-8 mm inside, so a few guards do not plug the entrance
       if (hm <= a.guardAt + 2 && Math.hypot(a.x - ge.x, a.z - ge.z) * voxMM > a.guardAt + 6) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1}); // at another entrance: out and over
-      if (hm > a.guardAt) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1});
+      if (Math.abs(hm - a.guardAt) > 1.5) return antMove(a, {field: i => pherH[i] < 1e8 ? Math.abs(pherH[i] * PSZ * voxMM - a.guardAt) : 1e9, noise: 1}); // to her post, from outside as from inside
       a.state = 'guard'; return rnd(5, 15); // short spells: the alarm check below runs between them
     }
     case 'tend': { // aphid herder: stays with the aphids, milks honeydew drop by drop and guards them (Lasius niger tends aphids; Stadler & Dixon 2005)
@@ -2825,7 +2840,7 @@ const MON_TILES = [
   ['Arbeiterinnen', s => s.w, v => nfI(v)],
   ['Brut (Eier · Larven · Puppen)', s => s.eg + s.la + s.pu, (v, s) => `${s.eg} · ${s.la} · ${s.pu}`],
   ['Nest', s => s.void, (v, s) => nfI(v) + ' / ' + nfI(s.target) + ' mm³'],
-  ['Aktive Grabstellen (10 min)', s => s.sites || 0, (v, s) => nfI(v) + (COL.exits && COL.exits.length ? ` · ${COL.exits.length + 1} Eingänge` : '') + (COL.exit2 ? ` · Eingang im Bau${COL.exit2.tip ? ', noch ' + Math.max(0, COL.exit2.best * voxMM).toFixed(0) + ' mm' : ''}` : '')],
+  ['Aktive Grabstellen (10 min)', s => s.sites || 0, (v, s) => nfI(v) + (COL.exits && COL.exits.length ? ` · ${COL.exits.length + 1} Eingänge` : '') + (COL.exit2 ? ` · Eingang im Bau${COL.exit2.tip ? ', noch ' + Math.max(0, COL.exit2.rest * voxMM).toFixed(0) + ' mm' : ''}` : '')],
   ['Grabrate (6 h)', (s, p) => monRate(s, p, 'dug', 6), v => v.toFixed(1).replace('.', ',') + ' mm³/h'],
   ['Futtereintrag (24 h)', (s, p) => monRate(s, p, 'fin', 24) * 24, v => v.toFixed(1).replace('.', ',') + ' mg/Tag'],
   ['Protein im Nest', s => s.store, v => v.toFixed(2).replace('.', ',') + ' mg'],
@@ -3312,7 +3327,7 @@ function pherViewUpdate(now) {
     if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.25));
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
     if (on('S') && pherS[i]) add(PH.S, sat(pGet(pherS, pherSt, i, 1000) * 0.5));
-    if (on('F') && pherF[i] < 1e8) { const T = tGet(i); add(PH.F, t - pherFt[i] < ANT.tauT && T > 0.2 ? 0.4 + 0.5 * sat(T * 0.25) : 0.37); } // old, no longer valid routes faint
+    if (on('F') && pherF[i] < 1e8) { const T = tGet(i); add(PH.F, t - pherFt[i] < ANT.tauT && T > 0.2 ? 0.5 + 0.5 * sat(T * 0.25) : 0.3 + 0.105 * Math.exp(-(t - pherFt[i]) / (3 * ANT.tauT))); } // old, no longer valid routes faint, fading out within a few hours
     if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, ANT.tauA) * 1.5));
     if (on('M') && pherM[i]) add(PH.M, sat(pGet(pherM, pherMt, i, ANT.tauM) * 0.2));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
