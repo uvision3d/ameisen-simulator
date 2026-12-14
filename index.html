@@ -362,7 +362,7 @@ if(uXray > 0.5){
   }
   float tun = 1.0 - exp(-cav*uVox*120.0*0.7);
   diffuseColor.rgb = mix(sc*1.15, vec3(0.05, 0.03, 0.02), tun*0.85);
-  diffuseColor.a = mix(0.32, 0.9, tun);
+  diffuseColor.a = mix(0.14, 0.9, tun);                // solid sand around the galleries: faint (user, Dec. 2026: was 0.32)
 }
 vec4 clipP = uMVP * vec4(uMin + hp*uVox, 1.0);
 gl_FragDepth = clamp(clipP.z/clipP.w*0.5 + 0.5, 0.0, 1.0);   // true depth of the sand surface
