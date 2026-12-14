@@ -668,7 +668,8 @@ applyMoisture(moisture);
 // moisture gradient (user's choice, Dec. 2026): the slider sets the mean; the sand is wetter at the bottom (water drains down, capillary
 // fringe) and drier at the top under the lamp: -10 points at the surface, +15 at the floor (estimate; ant-expert review). The sand's
 // strength (cohesion, angle of repose) stays uniform; the gradient acts on digging, drinking, brood and fungus
-const moistAt = y => Math.max(0, Math.min(100, moisture + 25 * (Math.min(1, Math.max(0, (VYS - y) / VYS)) - 0.4)));
+// The gradient fades towards residual water and saturation (water in pendular rings does not drain; biologist review)
+const moistAt = y => Math.max(0, Math.min(100, moisture + 25 * Math.min(1, moisture / 30, (100 - moisture) / 30) * (Math.min(1, Math.max(0, (VYS - y) / VYS)) - 0.4)));
 const digMoistS = m => { const S = m / 100; return Math.min(1, 6.75 * S * (1 - S) ** 2 / 0.5); };
 const digMoist = y => digMoistS(y == null ? moisture : moistAt(y));
 const atGlass = (x, z) => x === 0 || z === 0 || x === VX - 1 || z === VZ - 1;
@@ -1311,12 +1312,14 @@ function broodZones() {
   const L = floorNear({x: b.x + side * 5.5 / voxMM, y: b.y, z: b.z}, 2.5); if (L && mmDist(L, b) > 3) COL.zones.larva = L;
   // brood is moved after warmth and moisture (Lasius niger: up into the warm upper chambers by day, down at night and when the
   // top dries out; Hölldobler & Wilson 1990, Seifert 2018): pupae want it warmest, larvae follow only when it gets dry
-  const others = COL.chambers.filter(c => c !== ch && c.dug && (VYS - c.y) * voxMM >= 8).sort((p, q) => q.y - p.y), dry = moistAt(b.y) < 12;
+  const others = COL.chambers.filter(c => c !== ch && c.dug && (VYS - c.y) * voxMM >= 8).sort((p, q) => q.y - p.y), dry = moistAt(b.y) < 20;
   const floorOf = c => floorNear({x: c.x, y: c.y - CHAMBER.ry / voxMM + 1, z: VZ - 2}, 4);
   const down = dry || COL.warm === 'k', pc = down ? others[others.length - 1] : COL.warm === 'w' ? others[0] : null; // no gradient worth a move: they stay
   const P = pc && (down ? pc.y < b.y : pc.y > b.y) ? floorOf(pc) : floorNear({x: b.x - side * 6 / voxMM, y: b.y, z: b.z}, 3);
   if (P && mmDist(P, b) > 4) COL.zones.pupa = P;
-  if (dry && others.length) { const deep = others[others.length - 1]; if (deep.y < b.y) { const D = floorOf(deep); if (D) COL.zones.larva = COL.zones.egg = D; } } // dry top: eggs (most sensitive) and larvae go deeper too
+  // eggs (most sensitive) and larvae go to the deepest chamber when the top is dry or that chamber is clearly moister (>= 8 points; user's
+  // choice with the moisture gradient: eggs and young larvae moist and cool, cocoons warm and drier, Hölldobler & Wilson 1990)
+  if (others.length) { const deep = others[others.length - 1]; if (deep.y < b.y && (dry || moistAt(deep.y) - moistAt(b.y) >= 8)) { const D = floorOf(deep); if (D) COL.zones.larva = COL.zones.egg = D; } }
 }
 const nestTemp = y => 24 + 4 * (daylight(simNow) - 0.4) * Math.exp(-Math.max(0, VYS - y) * voxMM / 25); // °C: room 24 °C, a lamp above warms the top by day (model
 // assumption for a thin glass formicarium: damping depth 25 mm; in open soil ~10 cm)
@@ -1367,6 +1370,8 @@ function addChamber(x, cy) {
 }
 const chamberAt = (x, y, z) => { for (const c of COL.chambers) { const ex = (x - c.x) * voxMM / c.rx, ey = (y - c.y) * voxMM / CHAMBER.ry; if (ex * ex + ey * ey <= 1) return c; } return null; };
 const inChamber = (x, y, z) => !!chamberAt(x, y, z);
+// at one of the nest's lowest tips while it is still too shallow (checked on the spot, the sweep of nestDepth lags)
+const deepTip = a => COL.deepen && (a.y - COL.voidLo) * voxMM < 8 && (VYS - a.y) * voxMM < COL.depthT;
 const chamberGap = depth => 12 + 0.25 * depth; // mm between chambers: closer near the top, wider below (P. badius 2-4 cm at the top)
 const TUN_W = 4.2; // tunnel diameter 1.06 body lengths (4 mm workers): ants dug in sand keep 1.06 ± 0.23 body lengths (Gravish et al. 2013)
 // body-reach digging (Gravish et al. 2013, Buhl et al. 2004): the worker braces across the tunnel and bites only what her
@@ -1433,7 +1438,7 @@ function pickDigCell(a, mode, c, site) {
       const ex = x - c.x, ey = y - c.y, ez = z - c.z, al = ex * c.ax + ey * c.ay + ez * c.az; // within a tunnel radius of the axis, near her
       const q = ex * ex + ey * ey + ez * ez; if (Math.abs(al) > LA || q - al * al > R2) continue;
       if (founding && (VYS - y) * voxMM < 6 && Math.hypot(x - COL.site.x, z - COL.site.z) * voxMM > REACH) continue; // founders sink one shaft
-      s += dn * (COL.deepen && (a.y - COL.voidLo) * voxMM < 8 ? 1.0 : 0.4) - fw * 0.5 - Math.sqrt(q) * voxMM * 0.8; // nearest first: the tunnel gets its full width around her before the tip moves on
+      s += dn * (deepTip(a) ? 1.0 : 0.4) - fw * 0.5 - Math.sqrt(q) * voxMM * 0.8; // nearest first: the tunnel gets its full width around her before the tip moves on
     } else if (mode === 'bud') { // into the wall ahead, where others have started before (building pheromone on the spot)
       if (fw < 0.5 || inChamber(x, y, z)) continue;
       s += dn * 0.5 + 1.5 * Math.tanh(pGet(pherD, pherDt, pIdx(x, y, z), ANT.tauD) * 0.1);
@@ -1691,7 +1696,7 @@ function ex2Done(E) {
   const e = {x: E.tip.x, z: E.tip.z, at: simNow}; (COL.exits = COL.exits || []).push(e); COL.exit2 = null; for (const a of ants) a.ex2 = false;
   if (COL.midden && Math.hypot(COL.midden.x - e.x, COL.midden.z - e.z) * voxMM < 8) COL.midden = null; // no refuse pile at the new mouth: a new one is chosen
 }
-function ex2Fail(E) { if (digMoist() > 0.2) (COL.ex2Bad = COL.ex2Bad || []).push({x: E.sx, at: simNow}); COL.exit2 = null; for (const a of ants) a.ex2 = false; } // stuck or came out beside an entrance: start elsewhere (not counted in sand too dry or wet to dig)
+function ex2Fail(E) { if (digMoist(E.sy) > 0.2) (COL.ex2Bad = COL.ex2Bad || []).push({x: E.sx, at: simNow}); COL.exit2 = null; for (const a of ants) a.ex2 = false; } // stuck or came out beside an entrance: start elsewhere (not counted in sand too dry or wet to dig)
 // the crew's way to the dig face: distance through the known galleries (breadth-first on the pheromone grid)
 let ex2F = null, ex2Q = null;
 function ex2Field(E) {
@@ -1714,7 +1719,7 @@ function colonyStimuli() {
   if (w.length >= BIO.sexAt && (!COL.sexFrom || simNow - COL.sexFrom > 365 * DAY)) COL.sexFrom = simNow; // the yearly sexual brood
   COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.min(3 * entrances().length, Math.max(entrances().length, Math.round(BIO.guardFrac * w.length))) - w.filter(a => a.task === 'guard').length : 0; // up to 3 at each entrance
   { // pupae go where it is clearly warmer (>= 1 °C, back below 0.5 °C): up under the lamp by day, deeper at night
-    const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), by = COL.brood ? COL.brood.y : 0, dry = moistAt(by) < 12;
+    const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), by = COL.brood ? COL.brood.y : 0, dry = moistAt(by) < 20;
     const gU = cs.length ? nestTemp(Math.max(...cs)) - nestTemp(by) : 0, gD = cs.length ? nestTemp(Math.min(...cs)) - nestTemp(by) : 0;
     const warm = gU > (COL.warm === 'w' ? 0.5 : 1) ? 'w' : gD > (COL.warm === 'k' ? 0.5 : 1) ? 'k' : ''; COL.warm = warm; const key = COL.chambers.length + warm + (dry ? 'd' : ''); if (COL.brood && key !== COL.zoneKey) { COL.zoneKey = key; broodZones(); } }
   COL.stim.forage = Math.min(1, Math.max(0, 1 - avgRes / BIO.resMax) * 1.6 + COL.thirst * 0.8 + (hungryL && store < 0.05 * hungryL ? 0.4 : 0) + (COL.queen && COL.queen.res < 20 ? 0.3 : 0));
@@ -1726,7 +1731,8 @@ function colonyStimuli() {
   // ~62 at 50, the floor from ~100), estimate after the ant expert. Until the nest reaches it, the deepest tips keep being dug
   COL.depthT = Math.min(VYS * voxMM - 5, 15 + 8 * w.length ** 0.45); COL.deepen = COL.stage === 2 && (COL.nestDepth || 0) < COL.depthT - 2;
   COL.stimDeep = 0.03 + 0.6 * Math.min(1, 0.3 * 2);
-  COL.stim.dig = COL.stage === 2 ? 0.03 + 0.6 * Math.min(1, Math.max(lack, COL.deepen ? 0.15 : 0) * 2) : 1; // no proper nest yet: digging is urgent
+  COL.stimVol = COL.stage === 2 ? 0.03 + 0.6 * Math.min(1, lack * 2) : 1; // how hard they dig anywhere: only for room (ant expert: else the nest also grows above)
+  COL.stim.dig = COL.stage === 2 ? Math.max(COL.stimVol, COL.deepen ? 0.21 : 0) : 1; // task choice: enough builders for the deep tips; no proper nest yet: digging is urgent
   // a further chamber once the colony needs room and every chamber so far is dug out
   if (lack < 0.05) COL.wantChamber = false; // the room was found by widening
   if (COL.brood && lack > 0.15 && !COL.wantChamber) { const open = COL.chambers.find(c => !c.dug); COL.wantChamber = !open || chamberDug(open) > 0.6 && COL.chambers.every(c => c.dug); }
@@ -2019,13 +2025,14 @@ function actWorker(a) {
       const site = COL.brood ? a.home : COL.site, atSite = under || Math.hypot(a.x - site.x, a.z - site.z) * voxMM < 2; // on the surface they dig only at the shaft
       // she digs where she is hemmed in (tunnel tip, tunnel still narrower than her body) and inside the chamber templates;
       // a new chamber is started where a tunnel has gone deep enough below the last one and the colony needs room
-      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * digMoist(a.y) * (COL.deepen && (a.y - COL.voidLo) * voxMM < 8 ? Math.max(COL.stim.dig, COL.stimDeep) : COL.stim.dig) / 0.25;
+      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * digMoist(a.y) * (deepTip(a) ? Math.max(COL.stimVol, COL.stimDeep) : COL.stimVol) / 0.25;
       if (Math.random() < rate * 0.05) { // the surroundings are only felt out when she is about to dig
         let ch = under ? chamberAt(a.x, a.y, a.z) : null, confine = 1, kind = under ? 'tunnel' : 'surface', c = null, f = -1;
         if (under && !ch) {
           const depth = (VYS - a.y) * voxMM;
-          // new chambers go below the others, near the deepest point of the nest (user's choice Dec. 2026; Tschinkel 2004)
-          if (COL.wantChamber && depth > (COL.stage < 2 ? 15 : 8) && (COL.stage < 2 || depth >= (COL.nestDepth || 0) - 6) && COL.chambers.every(k => Math.abs(k.y - a.y) * voxMM >= chamberGap(depth) || Math.abs(k.x - a.x) * voxMM > 40)) {
+          // while the nest is still too shallow new chambers go near its deepest point (user's choice Dec. 2026); otherwise anywhere
+          // along the galleries, so the nest stays top-heavy (Tschinkel 2004; ant expert)
+          if (COL.wantChamber && depth > (COL.stage < 2 ? 15 : 8) && (!COL.deepen || depth >= (COL.nestDepth || 0) - 6) && COL.chambers.every(k => Math.abs(k.y - a.y) * voxMM >= chamberGap(depth) || Math.abs(k.x - a.x) * voxMM > (COL.deepen ? 40 : 2 * k.rx))) {
             const side = Math.random() < 0.5 ? -1 : 1; ch = addChamber(a.x + side * (CHAMBER.rx - 2) / voxMM, a.y + (CHAMBER.ry - 1.2) / voxMM); COL.wantChamber = false; kind = 'newChamber';
             if (chamberAt(a.x, a.y, a.z) !== ch) ch = null;
           }
@@ -2491,7 +2498,7 @@ function segWeights(THREE, mesh, root) { // rest pose by skinning (gltfpack puts
   for (let i = 0; i < n; i++) {
     let h = 0, m = 0; v.set(0, 0, 0);
     for (let c = 0; c < 4; c++) { const j = g.attributes.skinIndex.getComponent(i, c), w = g.attributes.skinWeight.getComponent(i, c); if (headSet.has(j)) h += w; else if (body.has(j)) m += w; if (w) v.addScaledVector(u.fromBufferAttribute(g.attributes.position, i).applyMatrix4(BM[j]), w); }
-    out[2 * i] = h; out[2 * i + 1] = m * ss(SEG_PET[2] + 0.00008, SEG_PET[2] - 0.00022, v.z);
+    out[2 * i] = h; out[2 * i + 1] = m * ss(SEG_PET[2] + 0.00003, SEG_PET[2] - 0.00003, v.z); // petiole and gaster are separate shells: turn them whole (a soft blend tears them apart)
   }
   return new THREE.BufferAttribute(out, 2);
 }
@@ -2714,7 +2721,8 @@ function segPitch(a, dt) {
   // turning: the head leads into the new direction (a.h, the body follows it in a.look), the gaster swings to the inside of the
   // curve, so the body forms an arc (head and tail both towards the centre of the turn)
   _gX.set(1, 0, 0).applyQuaternion(q); const psi = a.dead || !a.h ? 0 : Math.atan2(a.h.dot(_gX), a.h.dot(_gF));
-  const yh = Math.max(-SEG.yawHead * D, Math.min(SEG.yawHead * D, 0.8 * psi)), yg = -Math.max(-SEG.yawGas * D, Math.min(SEG.yawGas * D, 0.5 * psi));
+  const yf = typeof effScale === 'number' ? Math.min(1, Math.max(0, (100 - effScale) / 50)) : 1; // at high time lapse the heading jumps: no twitching head
+  const yh = yf * Math.max(-SEG.yawHead * D, Math.min(SEG.yawHead * D, 0.8 * psi)), yg = -yf * Math.max(-SEG.yawGas * D, Math.min(SEG.yawGas * D, 0.5 * psi));
   a.yH = (a.yH || 0) + (yh - (a.yH || 0)) * k; a.yG = (a.yG || 0) + (yg - (a.yG || 0)) * k;
 }
 const _bq = new THREE.Quaternion(), _bp = new THREE.Quaternion(), _bi = new THREE.Quaternion(), _by = new THREE.Quaternion(), _bx = new THREE.Vector3(1, 0, 0), _byA = new THREE.Vector3(0, 1, 0);
@@ -2872,7 +2880,7 @@ function monDiagnose() {
   if (s6 && age > 6 && lack > 0.2 && now.dug - s6.dug < 0.01 * need) {
     const why = [];
     if (!now.dig) why.push('Keine Gräberinnen: alle Arbeiterinnen sind mit Brutpflege oder Futtersuche beschäftigt');
-    if (digMoist() < 0.35) why.push(moisture < 20 ? 'Sand zu trocken: er rieselt und hält keine Gänge (Feuchte erhöhen)' : 'Sand zu nass: er klebt und lässt sich kaum abtragen (Feuchte senken)');
+    if (digMoist(COL.brood ? COL.brood.y : COL.site ? COL.site.y : null) < 0.35) why.push(moisture < 20 ? 'Sand zu trocken: er rieselt und hält keine Gänge (Feuchte erhöhen)' : 'Sand zu nass: er klebt und lässt sich kaum abtragen (Feuchte senken)');
     if (!broodReachable()) why.push('Eingang verschüttet: von der Oberfläche führt kein freier Weg zur Brut');
     if (now.dig && !why.length) why.push(COL.digTry > 20 * Math.max(1, COL.digHit) ? 'Keine Grabstelle: die Gänge sind fertig, neue Äste beginnen kaum' : 'Zu wenig Grabarbeit (' + now.dig + ' Gräberinnen)');
     out.push({lvl: 1, text: 'Der Nestbau stockt', why: [...why, 'Nest ' + Math.round(now.void) + ' von ' + Math.round(need) + ' mm³']});
