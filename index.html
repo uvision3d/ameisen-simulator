@@ -2349,6 +2349,7 @@ if (Q3D) (async () => {
   act.lay.setLoop(THREE.LoopOnce); act.lay.clampWhenFinished = true;
   queen3d = {holder, meshes, xr: null, mixer, act, cur: null, eggs: -1, layUntil: 0, prev: new THREE.Vector3(), v: 0, base: null, hOff: 0, step: 0.9 / 120, lift: 0.5 / 120, hMax: 0.6 / 120, noIK: ['lay', 'groom']};
   ikSetup(queen3d, root);
+  queen3d.root = root; queen3d.seg = ['head', 'petiole', 'gaster1'].map(n => root.getObjectByName(n)).filter(Boolean); for (const b of queen3d.seg) b.userData.q0 = b.quaternion.clone();
 })().catch(e => console.warn('Königin-Modell nicht geladen', e));
 function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the clip from the visible speed
   const Q = queen3d; if (!Q || !a || a.dead) return;
@@ -2359,6 +2360,7 @@ function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the 
   const want = performance.now() < Q.layUntil ? 'lay' : v > 0.6 ? 'walk' : 'idle';
   if (want !== Q.cur) { const n = Q.act[want].reset().fadeIn(0.25).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.25); Q.cur = want; }
   if (want === 'walk') Q.act.walk.timeScale = Math.min(3, Math.max(0.3, v / 4.8)); // the clip walks 4.8 mm/s at timeScale 1
+  for (const b of Q.seg || []) b.quaternion.copy(b.userData.q0);
   for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0); // the clips may leave a leg joint out: start every frame from the rest pose, never from last frame's IK
   Q.mixer.update(dt);
 }
@@ -2453,6 +2455,34 @@ async function unzip1(buf) { // the one deflated file of a zip (the artifact sto
   const m = d.getUint16(8, true), cs = d.getUint32(18, true), o = 30 + d.getUint16(26, true) + d.getUint16(28, true), raw = new Uint8Array(buf, o, cs);
   return m === 0 ? raw.slice().buffer : new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
 }
+// body segments: the head turns about the neck joint, petiole and gaster about the propodeum-petiole joint, both about the body's
+// cross axis (model x; model metres, +Y up, +Z forward, from assets/worker/scripts/anatomy.py). Legs and antennae keep their bones:
+// the antennae go with the head, the legs stay on the mesosoma. Per vertex: x = head share, y = gaster share.
+const SEG_NECK = [0, 0.00076, 0.00120], SEG_PET = [0, 0.00062, -0.00012];
+const SEG_GLSL = /* glsl */`
+    attribute vec2 vatSeg;
+    vec3 segRotX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
+    vec3 segBend(vec3 p, vec2 b) {
+      const vec3 NECK = vec3(${SEG_NECK.join(', ')}), PET = vec3(${SEG_PET.join(', ')});
+      p = NECK + segRotX(p - NECK, b.x * vatSeg.x);
+      return PET + segRotX(p - PET, b.y * vatSeg.y);
+    }
+    vec3 segBendN(vec3 n, vec2 b) { return segRotX(n, b.x * vatSeg.x + b.y * vatSeg.y); }
+`;
+const segToModel = (mesh, root) => { root.updateWorldMatrix(true, true); return mesh.matrixWorld.clone().premultiply(root.matrixWorld.clone().invert()); }; // mesh space (quantised) -> model metres
+function segWeights(THREE, mesh, root) { // rest pose by skinning (gltfpack puts the dequantisation into the inverse bind matrices) // from the skin: everything on the head or its antennae -> head; body behind the petiole joint -> gaster (soft over the petiole)
+  const g = mesh.geometry, bones = mesh.skeleton.bones, n = g.attributes.position.count, out = new Float32Array(2 * n);
+  const headSet = new Set(); for (const b of bones) { let o = b; while (o && o.isBone) { if (o.name === 'head') { headSet.add(bones.indexOf(b)); break; } o = o.parent; } }
+  const body = new Set(bones.map((b, j) => /^(mesosoma|petiole|gaster)/.test(b.name) ? j : -1).filter(j => j >= 0)), v = new THREE.Vector3();
+  root.updateWorldMatrix(true, true); const rI = root.matrixWorld.clone().invert(), BM = bones.map((b, j) => b.matrixWorld.clone().premultiply(rI).multiply(mesh.skeleton.boneInverses[j]).multiply(mesh.bindMatrix)), u = new THREE.Vector3();
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < n; i++) {
+    let h = 0, m = 0; v.set(0, 0, 0);
+    for (let c = 0; c < 4; c++) { const j = g.attributes.skinIndex.getComponent(i, c), w = g.attributes.skinWeight.getComponent(i, c); if (headSet.has(j)) h += w; else if (body.has(j)) m += w; if (w) v.addScaledVector(u.fromBufferAttribute(g.attributes.position, i).applyMatrix4(BM[j]), w); }
+    out[2 * i] = h; out[2 * i + 1] = m * ss(SEG_PET[2] + 0.00008, SEG_PET[2] - 0.00022, v.z);
+  }
+  return new THREE.BufferAttribute(out, 2);
+}
 function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
   let src = null;
   gltf.scene.traverse(o => { if (o.isSkinnedMesh && !src) src = o; });
@@ -2463,6 +2493,7 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
   // geometry: same vertex order as the glb, without skinning; tangents dropped (normal map then uses
   // screen-space derivatives, because the VAT normals rotate per frame)
   const geo = src.geometry.clone();
+  geo.setAttribute('vatSeg', segWeights(THREE, src, gltf.scene));
   for (const k of ['skinIndex', 'skinWeight', 'tangent']) geo.deleteAttribute(k);
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(...meta.bboxMin), new THREE.Vector3(...meta.bboxMax));
   geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -2481,6 +2512,8 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
   };
 
   const VAT_HEAD = /* glsl */`
+    attribute vec2 vatBend;               // head, gaster pitch of this instance (rad, about model x)
+    ${SEG_GLSL}
     uniform highp usampler2D uVat;
     uniform vec3 uVatMin, uVatMax;
     uniform float uVatTime;
@@ -2510,7 +2543,7 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
       .replace('#include <common>', '#include <common>\n' + VAT_HEAD)
       .replace('#include <begin_vertex>', `
         int vr0, vr1; float va; vatFrame(vr0, vr1, va);
-        vec3 transformed = mix(vatPos(vr0), vatPos(vr1), va);
+        vec3 transformed = segBend(mix(vatPos(vr0), vatPos(vr1), va), vatBend);
         #ifdef USE_ALPHAHASH
           vPosition = vec3(position);
         #endif`);
@@ -2520,7 +2553,7 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
     patchPos(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `
         int nr0, nr1; float na; vatFrame(nr0, nr1, na);
-        vec3 objectNormal = normalize(mix(vatNrm(nr0), vatNrm(nr1), na));`);
+        vec3 objectNormal = segBendN(normalize(mix(vatNrm(nr0), vatNrm(nr1), na)), vatBend);`);
   };
 
   const material = src.material.clone();
@@ -2533,6 +2566,9 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
   const anim = new THREE.InstancedBufferAttribute(new Float32Array(4 * maxCount), 4);
   anim.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('vatAnim', anim);
+  const bend = new THREE.InstancedBufferAttribute(new Float32Array(2 * maxCount), 2);
+  bend.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('vatBend', bend);
   const mesh = new THREE.InstancedMesh(geo, material, maxCount);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.customDepthMaterial = depthMaterial;
@@ -2545,12 +2581,13 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
     get count() { return mesh.count; },
     set count(n) { mesh.count = Math.min(n, maxCount); },
     clipNames: Object.keys(clips),
-    setInstance(i, matrix, clip = 'idle', { speed = 1, phase = 0 } = {}) {
+    setInstance(i, matrix, clip = 'idle', { speed = 1, phase = 0, head = 0, gaster = 0 } = {}) {
       const c = clips[clip];
       if (!c) throw new Error('worker VAT: unknown clip ' + clip);
       if (matrix) { mesh.setMatrixAt(i, matrix); mesh.instanceMatrix.needsUpdate = true; }
       anim.setXYZW(i, c.rowStart, c.frames, c.fps * speed, phase);
       anim.needsUpdate = true;
+      bend.setXY(i, head, gaster); bend.needsUpdate = true;
     },
     update(time) { uniforms.uVatTime.value = time; },
     // load_socket of instance i at `time` (same timing as the shader) -> model matrix in target
@@ -2580,7 +2617,17 @@ if (W3D) (async () => {
   const root = g.scene; root.scale.setScalar(1 / 0.120); const meshes = []; root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; meshes.push(o); } });
   const holder = new THREE.Group(); holder.add(root); holder.visible = false; terr.add(holder);
   const mixer = new THREE.AnimationMixer(root), act = Object.fromEntries(g.animations.map(c => [c.name, mixer.clipAction(c)]));
-  worker3d = {holder, meshes, mixer, act, cur: null, prev: new THREE.Vector3(), v: 0, base: null, hOff: 0, ant: null, xr: null, step: 0.45 / 120, lift: 0.25 / 120, hMax: 0.6 / 120, noIK: ['dig', 'groom', 'antennate']};
+  const sk = meshes.find(m => m.isSkinnedMesh), sM = sk ? segToModel(sk, root) : new THREE.Matrix4(), sN = new THREE.Matrix3().getNormalMatrix(sM);
+  const bendU = {value: new THREE.Vector2()}, segU = {uSegM: {value: sM}, uSegMi: {value: sM.clone().invert()}, uSegN: {value: sN}, uSegNi: {value: sN.clone().invert()}};
+  const segPatch = sh => { Object.assign(sh.uniforms, segU, {uBend: bendU}); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uBend; uniform mat4 uSegM, uSegMi; uniform mat3 uSegN, uSegNi;\n' + SEG_GLSL)
+    .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed = (uSegMi * vec4(segBend((uSegM * vec4(transformed, 1.0)).xyz, uBend), 1.0)).xyz;')
+    .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nobjectNormal = uSegNi * segBendN(uSegN * objectNormal, uBend);'); };
+  for (const m of meshes) if (m.isSkinnedMesh) { // the same segment bend as the VAT instances, after skinning, in model space
+    m.geometry.setAttribute('vatSeg', segWeights(THREE, m, root));
+    m.material = m.material.clone(); m.material.onBeforeCompile = segPatch; m.material.customProgramCacheKey = () => 'worker-skin-bend';
+    m.customDepthMaterial = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking}); m.customDepthMaterial.onBeforeCompile = segPatch; m.customDepthMaterial.customProgramCacheKey = () => 'worker-skin-bend-depth';
+  }
+  worker3d = {holder, meshes, mixer, act, cur: null, bendU, prev: new THREE.Vector3(), v: 0, base: null, hOff: 0, ant: null, xr: null, step: 0.45 / 120, lift: 0.25 / 120, hMax: 0.6 / 120, noIK: ['dig', 'groom', 'antennate']};
   ikSetup(worker3d, root);
   workerVAT = vat;
 })().catch(e => console.warn('Arbeiterin-Modell nicht geladen', e));
@@ -2593,7 +2640,7 @@ function vatAnt(a, i, t, dt) { // one worker as a VAT instance: model origin on 
   if (clip !== a.vc) { a.vc = clip; a.vs = sp; a.vph = Math.random() * 10; }
   else if (sp !== a.vs) { a.vph = (t + a.vph) * a.vs / sp - t; a.vs = sp; } // new pace without a jump in the cycle
   _wu.set(0, 1, 0).applyQuaternion(a.mesh.quaternion); _wp.copy(p).addScaledVector(_wu, -0.5 * VOX);
-  workerVAT.setInstance(i, _wm.compose(_wp, a.mesh.quaternion, _ws), clip, {speed: sp, phase: a.vph});
+  workerVAT.setInstance(i, _wm.compose(_wp, a.mesh.quaternion, _ws), clip, {speed: sp, phase: a.vph, head: a.bH || 0, gaster: a.bG || 0});
 }
 function worker3dUpdate(a, dt) { // the followed worker as the skinned model with foot IK
   const Q = worker3d;
@@ -2605,7 +2652,7 @@ function worker3dUpdate(a, dt) { // the followed worker as the skinned model wit
   if (want !== Q.cur) { Q.act[want].reset().fadeIn(0.2).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.2); Q.cur = want; }
   if (want === 'walk' || want === 'carry') Q.act[want].timeScale = Math.min(3, Math.max(0.3, v / 3.5));
   for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0);
-  Q.mixer.update(dt);
+  Q.mixer.update(dt); Q.bendU.value.set(a.bH || 0, a.bG || 0);
   Q.holder.quaternion.copy(a.mesh.quaternion);
   Q.holder.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(Q.holder.quaternion), Q.hOff); if (a.vo) Q.holder.position.add(a.vo);
   const u = a.under; // climbing over a nestmate: the feet stand on her back
@@ -2635,6 +2682,31 @@ function orientOnSurface(a) {
   _qU.copy(a.qUp).addScaledVector(_qF, -a.qUp.dot(_qF)); if (_qU.lengthSq() < 1e-6) return; _qU.normalize();
   _qX.crossVectors(_qU, _qF); _qM.makeBasis(_qX, _qU, _qF); _qQ.setFromRotationMatrix(_qM);
   a.mesh.quaternion.slerp(_qQ, 0.3);
+}
+// body segments follow the ground under them (Dez. 2026): the surface normal is sampled under the head (1.4 mm ahead) and under the
+// gaster (1.6 mm behind; queen 2.6 / 3.2 mm) and each segment turns about the cross axis towards it, so at the foot of a wall the head
+// rises while the gaster stays on the floor, and over an edge the head bends down. Angle about model x: positive = front end down, back end up.
+const SEG = {headDown: 40, headUp: 25, gasUp: 30, gasDown: 45, rate: 8}, _gN = new THREE.Vector3(), _gF = new THREE.Vector3(), _gU = new THREE.Vector3();
+function segNormal(px, py, pz) { // smoothed sand normal (x/y; the glass panes do not count) around a point in voxel coordinates, or null
+  const r = Math.max(1, Math.min(3, Math.round(1 / voxMM))), x0 = Math.round(px), y0 = Math.round(py), z = Math.round(pz); let nx = 0, ny = 0, w = 0;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (!dx && !dy) continue; if (isSolid(x0 + dx, y0 + dy, z)) { const k = 1 / (dx * dx + dy * dy); nx -= dx * k; ny -= dy * k; w += k; } }
+  const l = Math.hypot(nx, ny); if (l < 0.25 * w || l < 0.3) return null; // nothing near, or sand all round (a tunnel tip)
+  return _gN.set(nx / l, ny / l, 0);
+}
+function segPitch(a, dt) {
+  const q = a.mesh.quaternion; _gF.set(0, 0, 1).applyQuaternion(q); _gU.set(0, 1, 0).applyQuaternion(q);
+  const flat = (1 - Math.abs(_gU.z)) ** 2, L = a.queen ? [2.6, 3.2] : [1.4, 1.6]; // body facing the viewer (shaft with sand on both sides): no bend
+  const ang = (d, lo, hi) => { const n = flat > 0.05 && segNormal(a.x + _gF.x * d / voxMM, a.y + _gF.y * d / voxMM, a.z); return n ? Math.max(-lo, Math.min(hi, Math.atan2(n.dot(_gF), n.dot(_gU)))) * flat : 0; };
+  const D = Math.PI / 180, still = a.state === 'dig' || a.dead, th = still ? 0 : ang(L[0], SEG.headUp * D, SEG.headDown * D), tg = still ? 0 : ang(-L[1], SEG.gasDown * D, SEG.gasUp * D), k = Math.min(1, dt * SEG.rate);
+  a.bH = (a.bH || 0) + (th - (a.bH || 0)) * k; a.bG = (a.bG || 0) + (tg - (a.bG || 0)) * k;
+}
+const _bq = new THREE.Quaternion(), _bp = new THREE.Quaternion(), _bi = new THREE.Quaternion(), _bx = new THREE.Vector3(1, 0, 0);
+function queenBend(Q, a) { // the queen has real joints: head about the neck, gaster half at the petiole, half at the first gaster segment
+  for (const b of Q.seg || []) {
+    const ang = b.name === 'head' ? a.bH || 0 : 0.5 * (a.bG || 0); if (!ang) continue;
+    _bp.identity(); for (let o = b.parent; o && o !== Q.root; o = o.parent) _bp.premultiply(o.quaternion); // parent orientation in model space
+    _bq.setFromAxisAngle(_bx, ang).premultiply(_bi.copy(_bp).invert()).multiply(_bp); b.quaternion.premultiply(_bq);
+  }
 }
 // visual crowding: bodies as capsules (worker 4 x 1.1 mm, 1 mm high; queen 8.5 x 2.6 mm, 2.4 mm high). Overlapping ants move apart
 // sideways along the surface they walk on (an unladen ant gives way to a laden one, everyone to the queen). Where sand leaves no room
@@ -2710,15 +2782,16 @@ function antsDraw1(dt) {
   const vt = performance.now() / 1000, fa = followAntRef, fw = worker3d && workerVAT && fa && !fa.queen && !fa.dead ? fa : null; let vi = 0;
   if (worker3d && !fw && worker3d.holder.visible) { worker3d.holder.visible = false; worker3d.ant = null; }
   for (const a of ants) {
-    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { const Q = queen3d; Q.base = (Q.base || gpos(a, new THREE.Vector3())).lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) orientOnSurface(a);
+    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { const Q = queen3d; Q.base = (Q.base || gpos(a, new THREE.Vector3())).lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { orientOnSurface(a); segPitch(a, dt); queenBend(Q, a); }
       a.mesh.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(a.mesh.quaternion), Q.hOff); if (a.vo) a.mesh.position.add(a.vo); rigIK(Q, dt); continue; } // the model follows slopes and climbs walls, its feet stand on grains
     const vatOn = workerVAT && !a.queen && !a.dead;
     if (a.voA && a.mesh) a.mesh.position.sub(a.voA); // the smoothed cell position without last frame's crowding offset
     syncMesh(a, a.queen ? G.queen : G.ant, a.dead ? (a.sporing ? mouldMat : deadMat) : a.queen ? queenMat : vatOn ? hidMat : antMat);
     if (a.vo && !a.dead) { a.mesh.position.add(a.vo); a.voA.copy(a.vo); } else if (a.voA) a.voA.set(0, 0, 0);
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
-    if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { if (vatOn) orientOnSurface(a); else a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } } // body along the walking direction
+    if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { if (vatOn) { orientOnSurface(a); segPitch(a, dt); } else a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } } // body along the walking direction
     if (!a.bit) { a.bit = new THREE.Mesh(G.bit, soilMat); a.bit.position.set(0, 0, 2.3 * MM); a.mesh.add(a.bit); } // held in the mandibles
+    if (vatOn) { const c = Math.cos(a.bH || 0), s = Math.sin(a.bH || 0), ny = SEG_NECK[1] * 1000 * MM - 0.5 * VOX, nz = SEG_NECK[2] * 1000 * MM, y = -ny, z = 2.3 * MM - nz; a.bit.position.set(0, ny + y * c - z * s, nz + y * s + z * c); } // the load turns with the head
     a.bit.visible = !!kind && !(a.load && a.load.ref); if (kind) a.bit.material = kind; a.bit.renderOrder = a.mesh.renderOrder + 1;
     if (vatOn) { if (a === fw) worker3dUpdate(a, dt); else vatAnt(a, vi++, vt, dt); }
   }
@@ -3460,7 +3533,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {PERF, CROWD, ex2: {ex2Pick, topAt, digSites, entrances}, get queen3d() { return queen3d; }, queenIK: dt => rigIK(queen3d, dt), get workerVAT() { return workerVAT; }, get worker3d() { return worker3d; }, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {PERF, CROWD, SEG, segPitch, ex2: {ex2Pick, topAt, digSites, entrances}, get queen3d() { return queen3d; }, queenIK: dt => rigIK(queen3d, dt), get workerVAT() { return workerVAT; }, get worker3d() { return worker3d; }, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
