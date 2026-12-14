@@ -1325,7 +1325,8 @@ const claimed = b => { const c = b.claimed; return !!c && !c.dead && c.claim ===
 // again (user's choice: real colonies keep about half their workers idle, Charbonneau & Dornhaus 2015)
 function helpDig(a) {
   if (a.queen || a.carry || a.load || a.task === 'dig' || !(COL.stage < 2 || COL.stim.dig > 0.1)) return false;
-  dropClaim(a); a.retinue = 0; a.prevTask = a.task; a.task = 'dig'; a.taskSince = simNow; a.helpUntil = simNow + rnd(300, 900); a.state = 'go'; return true;
+  if (!COL.brood && a.task === 'nurse' && !ants.some(b => b !== a && !b.dead && b.task === 'nurse' && mmDist(b, COL.pile) < 5)) return false; // the last nurse at the brood pile stays with it
+  dropClaim(a); a.retinue = 0; a.prevTask = a.task; a.prevSince = a.taskSince; a.task = 'dig'; a.taskSince = simNow; a.helpUntil = simNow + rnd(300, 900); a.state = 'go'; return true;
 }
 function dropClaim(a) { if (a.claim) { if (a.claim.claimed === a) a.claim.claimed = null; a.claim = null; } }
 function broodSpot(a, b) { // the free spot on the ground next to her with most pieces of the same stage near it
@@ -1776,7 +1777,7 @@ function actWorker(a) {
     a.load = {kind: 'refuse', ref: f, mg: f.mg}; f.carried = a; dropClaim(a); a.task = 'undertake'; a.exit = null; a.state = 'go'; if (f.patho) a.spo += 0.6; return 2;
   }
   if (Math.random() < ANT.pGroom * 0.05 + (a.spo > 0.1 ? 0.3 : 0)) { a.state = 'groom'; return rnd(...ANT.groom); }
-  if (a.helpUntil && simNow > a.helpUntil && !a.carry && !a.load) { if (a.task === 'dig') { a.task = a.prevTask || 'idle'; a.taskSince = simNow; } a.helpUntil = 0; } // back to her own task after helping to dig (unless she was given another one meanwhile)
+  if (a.helpUntil && simNow > a.helpUntil && !a.carry && !a.load) { if (a.task === 'dig') { a.task = a.prevTask || 'idle'; a.taskSince = a.prevSince ?? simNow; } a.helpUntil = 0; } // her task keeps its age, so the usual task choice still comes due // back to her own task after helping to dig (unless she was given another one meanwhile)
   if (a.task === 'idle' && (under || !COL.brood) && Math.random() < 0.1) { if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
   if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage' && a.task !== 'tend') chooseTask(a);
   // a full crop: share it out in the nest
