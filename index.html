@@ -2379,9 +2379,9 @@ function queen3dUpdate(a, dt) { // swaps the ellipsoid for the model, picks the 
   const v = Q.v = dt > 0 && Q.base ? Q.base.distanceTo(Q.prev) * 120 / dt : 0; if (Q.base) Q.prev.copy(Q.base); // mm/s on screen
   const xr = xrayOn(); if (xr !== Q.xr) { Q.xr = xr; for (const m of Q.meshes) m.renderOrder = xr ? 5 : 0; } // drawn over the see-through sand like the other ants
   if (COL.eggsLaid !== Q.eggs) { if (Q.eggs >= 0) Q.layUntil = performance.now() + 4000; Q.eggs = COL.eggsLaid; }
-  const want = performance.now() < Q.layUntil ? 'lay' : v > 0.6 ? 'walk' : 'idle';
+  const turnSpot = v <= 0.6 && (a.tw || 0) > 45, want = performance.now() < Q.layUntil ? 'lay' : v > 0.6 || turnSpot ? 'walk' : 'idle'; // turning on the spot: she steps round
   if (want !== Q.cur) { const n = Q.act[want].reset().fadeIn(0.25).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.25); Q.cur = want; }
-  if (want === 'walk') Q.act.walk.timeScale = Math.min(3, Math.max(0.3, v / 4.8)); // the clip walks 4.8 mm/s at timeScale 1
+  if (want === 'walk') Q.act.walk.timeScale = turnSpot ? 0.4 : Math.min(3, Math.max(0.3, v / 4.8)); // the clip walks 4.8 mm/s at timeScale 1
   for (const b of Q.seg || []) b.quaternion.copy(b.userData.q0);
   for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0); // the clips may leave a leg joint out: start every frame from the rest pose, never from last frame's IK
   Q.mixer.update(dt);
@@ -2671,7 +2671,8 @@ const workerClip = (a, v) => a.state === 'dig' ? 'dig' : v > 0.6 ? (a.carry || a
 function vatAnt(a, i, t, dt) { // one worker as a VAT instance: model origin on the sand (half a voxel below the cell centre), clip and pace from what she does
   const p = a.mesh.position, v = dt > 0 && a.vp ? p.distanceTo(a.vp) * 120 / dt : 0; a.vp = (a.vp || new THREE.Vector3()).copy(p);
   a.vv = (a.vv || 0) + (v - (a.vv || 0)) * Math.min(1, dt * 6);
-  const clip = a.dead ? 'idle' : workerClip(a, a.vv), sp = a.dead ? 0 : clip === 'walk' || clip === 'carry' ? Math.min(3, Math.max(0.3, Math.round(a.vv / 3.5 * 4) / 4)) : 1;
+  const turning = !a.dead && a.state !== 'dig' && a.vv <= 0.6 && (a.tw || 0) > 60; // turning on the spot: she steps round
+  const clip = a.dead ? 'idle' : turning ? (a.carry || a.load ? 'carry' : 'walk') : workerClip(a, a.vv), sp = a.dead ? 0 : turning ? 0.5 : clip === 'walk' || clip === 'carry' ? Math.min(3, Math.max(0.3, Math.round(a.vv / 3.5 * 4) / 4)) : 1;
   if (clip !== a.vc) { a.vc = clip; a.vs = sp; a.vph = Math.random() * 10; }
   else if (sp !== a.vs && sp > 0) { a.vph = (t + a.vph) * a.vs / sp - t; a.vs = sp; } // new pace without a jump in the cycle
   _wu.set(0, 1, 0).applyQuaternion(a.mesh.quaternion); _wp.copy(p).addScaledVector(_wu, -0.5 * VOX);
@@ -2683,9 +2684,10 @@ function worker3dUpdate(a, dt) { // the followed worker as the skinned model wit
   Q.holder.visible = true;
   const xr = xrayOn(); if (xr !== Q.xr) { Q.xr = xr; for (const m of Q.meshes) m.renderOrder = xr ? 5 : 0; }
   Q.base.lerp(gpos(a, _v), 0.5); const v = Q.v = dt > 0 ? Q.base.distanceTo(Q.prev) * 120 / dt : 0; Q.prev.copy(Q.base);
-  const want = a.state === 'groom' || a.state === 'allogroom' ? 'groom' : a.state === 'antenna' || a.state === 'troph' ? 'antennate' : workerClip(a, v);
+  let want = a.state === 'groom' || a.state === 'allogroom' ? 'groom' : a.state === 'antenna' || a.state === 'troph' ? 'antennate' : workerClip(a, v);
+  const turnSpot = want === 'idle' && (a.tw || 0) > 60; if (turnSpot) want = a.carry || a.load ? 'carry' : 'walk'; // turning on the spot: she steps round
   if (want !== Q.cur) { Q.act[want].reset().fadeIn(0.2).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.2); Q.cur = want; }
-  if (want === 'walk' || want === 'carry') Q.act[want].timeScale = Math.min(3, Math.max(0.3, v / 3.5));
+  if (want === 'walk' || want === 'carry') Q.act[want].timeScale = turnSpot ? 0.5 : Math.min(3, Math.max(0.3, v / 3.5));
   for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0);
   Q.mixer.update(dt); Q.bendU.value.set(a.bH || 0, a.bG || 0, a.yH || 0, a.yG || 0);
   Q.holder.quaternion.copy(a.mesh.quaternion);
@@ -2753,6 +2755,21 @@ function queenBend(Q, a) { // the queen has real joints: head about the neck, ga
     _bp.identity(); for (let o = b.parent; o && o !== Q.root; o = o.parent) _bp.premultiply(o.quaternion); // parent orientation in model space
     _bq.setFromAxisAngle(_bx, ang).premultiply(_by.setFromAxisAngle(_byA, yaw)).premultiply(_bi.copy(_bp).invert()).multiply(_bp); b.quaternion.premultiply(_bq);
   }
+}
+// turning: the body follows the walking direction at a limited angular speed (was 25 % per frame, a half turn in ~0.1 s: they
+// spun like tops). Workers 240°/s, the queen 120°/s; at time lapse up to 3x faster, else the body lags
+// far behind the path. a.tw = smoothed turn rate (°/s); a turning ant steps (walk clip) instead of spinning in the idle pose
+const TURN = {worker: 240, queen: 120, lapse: 3}; // ant expert: Formica saccades ~110°/s mean, peaks ~250°/s (Lent et al. 2010); queen slower (estimate)
+const _tA = new THREE.Vector3(), _tQ = new THREE.Quaternion();
+function turnToward(a, dt) {
+  const L = a.look, H = a.h, hl = H.length(), ll = L.length(); if (hl < 1e-6 || ll < 1e-6 || !(dt > 0)) { if (hl > 1e-6 && ll < 1e-6) L.copy(H); return; }
+  const c = Math.max(-1, Math.min(1, L.dot(H) / (hl * ll))), ang = Math.acos(c);
+  const max = (a.queen ? TURN.queen : TURN.worker) * Math.min(TURN.lapse, Math.max(1, effScale)) * Math.PI / 180 * Math.min(dt, 0.1), step = Math.min(ang, max);
+  if (step > 1e-4) {
+    _tA.crossVectors(L, H); if (_tA.lengthSq() < 1e-10) _tA.copy(a.qUp && a.qUp.lengthSq() > 1e-6 ? a.qUp : _v.set(0, 1, 0)); // straight back: turn about the body's up
+    L.applyQuaternion(_tQ.setFromAxisAngle(_tA.normalize(), step));
+  }
+  L.setLength(hl); const w = step * 180 / Math.PI / dt; a.tw = (a.tw || 0) + (w - (a.tw || 0)) * Math.min(1, dt * 8); if (w > (PERF.turnMax || 0)) PERF.turnMax = w; // test hook: highest turn rate drawn
 }
 // visual crowding: bodies as capsules (worker 4 x 1.1 mm, 1 mm high; queen 8.5 x 2.6 mm, 2.4 mm high). Overlapping ants move apart
 // sideways along the surface they walk on (an unladen ant gives way to a laden one, everyone to the queen). Where sand leaves no room
@@ -2828,14 +2845,14 @@ function antsDraw1(dt) {
   const vt = performance.now() / 1000, fa = followAntRef, fw = worker3d && workerVAT && fa && !fa.queen && !fa.dead ? fa : null; let vi = 0;
   if (worker3d && !fw && worker3d.holder.visible) { worker3d.holder.visible = false; worker3d.ant = null; }
   for (const a of ants) {
-    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { const Q = queen3d; Q.base = (Q.base || gpos(a, new THREE.Vector3())).lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { orientOnSurface(a); segPitch(a, dt); queenBend(Q, a); }
+    if (a.queen && a.mesh && queen3d && a.mesh === queen3d.holder) { const Q = queen3d; Q.base = (Q.base || gpos(a, new THREE.Vector3())).lerp(gpos(a, _v), 0.5); a.look = a.look || a.h.clone(); turnToward(a, dt); if (a.look.lengthSq() > 1e-4) { orientOnSurface(a); segPitch(a, dt); queenBend(Q, a); }
       a.mesh.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(a.mesh.quaternion), Q.hOff); if (a.vo) a.mesh.position.add(a.vo); rigIK(Q, dt); continue; } // the model follows slopes and climbs walls, its feet stand on grains
     const vatOn = workerVAT && !a.queen && !(a.dead && a.sporing); // a dead worker lies curled up (Totenhaltung, user's choice); a body grown over with fungus stays the mould blob
     if (a.voA && a.mesh) a.mesh.position.sub(a.voA); // the smoothed cell position without last frame's crowding offset
     syncMesh(a, a.queen ? G.queen : G.ant, vatOn ? hidMat : a.dead ? (a.sporing ? mouldMat : deadMat) : a.queen ? queenMat : antMat);
     if (a.vo && !a.dead) { a.mesh.position.add(a.vo); a.voA.copy(a.vo); } else if (a.voA) a.voA.set(0, 0, 0);
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
-    if (a.dead) { if (vatOn) segPitch(a, dt); } else { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { if (vatOn) { orientOnSurface(a); segPitch(a, dt); } else a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } } // body along the walking direction
+    if (a.dead) { if (vatOn) segPitch(a, dt); } else { a.look = a.look || a.h.clone(); turnToward(a, dt); if (a.look.lengthSq() > 1e-4) { if (vatOn) { orientOnSurface(a); segPitch(a, dt); } else a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } } // body along the walking direction
     if (!a.bit) { a.bit = new THREE.Mesh(G.bit, soilMat); a.bit.position.set(0, 0, 2.3 * MM); a.mesh.add(a.bit); } // held in the mandibles
     if (vatOn) { const c = Math.cos(a.bH || 0), s = Math.sin(a.bH || 0), cy = Math.cos(a.yH || 0), sy = Math.sin(a.yH || 0), ny = SEG_NECK[1] * 1000 * MM - 0.5 * VOX, nz = SEG_NECK[2] * 1000 * MM, y = -ny, z = 2.3 * MM - nz, z1 = y * s + z * c; a.bit.position.set(z1 * sy, ny + y * c - z * s, nz + z1 * cy); } // the load turns with the head
     a.bit.visible = !!kind && !(a.load && a.load.ref); if (kind) a.bit.material = kind; a.bit.renderOrder = a.mesh.renderOrder + 1;
