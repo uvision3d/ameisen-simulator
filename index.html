@@ -1228,7 +1228,7 @@ function resetAnts() {
   for (const x of alates) if (x.mesh) terr.remove(x.mesh);
   ants.length = brood.length = food.length = alates.length = 0;
   for (const f of [pherD, pherT, pherA, pherS, pherM]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
-  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.exit2 = null; COL.ex2Bad = []; COL.ex2Next = 0; COL.digLog = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; COL.flightDay = 0; COL.flown = 0; COL.bornSex = 0; COL.zoneKey = null; COL.warm = ''; COL.sexFrom = 0; COL.rainAt = null; COL.mBase = null; monReset();
+  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.exit2 = null; COL.exits = []; COL.ex2Bad = []; COL.ex2Next = 0; COL.digLog = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; COL.flightDay = 0; COL.flown = 0; COL.bornSex = 0; COL.zoneKey = null; COL.warm = ''; COL.sexFrom = 0; COL.rainAt = null; COL.mBase = null; monReset();
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(10 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
   COL.queen = newAnt(at(), {queen: true, res: 40, life: 1e9, age: 400, path: [], prot: BIO.queenProt0}); // her own body reserves are enough for the first few eggs
@@ -1473,7 +1473,7 @@ const trapped = v => { const i = v.x + v.y * VX + v.z * SXY; if (vox[i] || obj[i
 function routeForget(b) {
   const m = Math.ceil(2 / voxMM), q = v => Math.max(0, (v / PSZ) | 0);
   const x0 = q(b[0] - m), y0 = q(b[1] - m), z0 = q(b[2] - m), x1 = Math.min(PX - 1, q(b[3] + m)), y1 = Math.min(PY - 1, q(b[4] + m)), z1 = Math.min(PZ - 1, q(b[5] + m));
-  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; pherT[i] = pherD[i] = 0; }
+  for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0, i = x0 + y * PX + z * PX * PY; x <= x1; x++, i++) { pherH[i] = pherB[i] = pherF[i] = 1e9; pherT[i] = pherD[i] = pherS[i] = pherA[i] = 0; }
   COL.routeForgot = (COL.routeForgot || 0) + 1;
 }
 onCrumble = routeForget;
@@ -1504,7 +1504,7 @@ function antMove1(a, o) {
     const dx = n[4], dy = n[5], dz = n[6], dn = dx * gX + dy * gY, pi = pIdx(x, y, z); // dn > 0: downwards
     let s = 1.6 * (dx * a.h.x + dy * a.h.y + dz * a.h.z) + (Math.random() - 0.5) * (o.noise || 1.4);
     if (sandContact(x, y, z)) s += 0.3;
-    { const T = tGet(pi); s += (o.trail || 0.4) * T * T / (T * T + 9); } // trail attraction, sigmoid in strength (Deneubourg et al. 1990)
+    { const T = tGet(pi); s += (o.trail || (a.task === 'forage' ? 0.4 : 0)) * T * T / (T * T + 9); } // only foragers are drawn along the trail // trail attraction, sigmoid in strength (Deneubourg et al. 1990)
     if (o.field) { const fn = o.field(pi); s += fn < 1e8 ? (fC < 1e8 ? 2.2 * Math.tanh((fC - fn) * 0.6) : 1) : -0.4; }
     if (o.up) s -= o.up * dn; if (o.down) s += o.down * dn;
     if (o.to) { const tx = o.to.x - a.x, ty = o.to.y - a.y, tz = o.to.z - a.z, tl = Math.hypot(tx, ty, tz) || 1; s += (o.toW || 1.3) * (dx * tx + dy * ty + dz * tz) / tl; }
@@ -1540,9 +1540,9 @@ function antMove1(a, o) {
   } else a.jam = 0;
   const hi = pIdx(a.x, a.y, a.z), st = best[3] / PSZ, nowOut = outside(a.x, a.y, a.z);
   if (nowOut && !a.queen) pAdd(pherM, pherMt, hi, ANT.tauM, 0.05 * st); // every worker outside marks the ground a little; it builds up into the colony's home range
-  if (a.layQ > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
-    const q = a.task !== 'forage' ? 0 : a.fromFood ? 1 : nowOut && a.mem && a.crop < 0.05 && !a.load ? 0.3 : 0; // herders at the aphids do not mark // rewarded foragers also mark a little on the way out (Beckers et al. 1992)
-    if (q) { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, q * st * a.layQ * (0.5 + 0.5 * M / (M + 5)) / (CROWD.on ? 1 + 0.3 * (a.onc || 0) : 1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less where she meets many nestmates head-on (Czaczkes et al. 2013, factor 0.3 per encounter estimated; with crowding off: less on a strong trail as a stand-in)
+  const lq = a.task !== 'forage' ? 0 : a.fromFood ? a.layQ : nowOut && a.mem && a.crop < 0.05 && !a.load ? 0.3 * a.lay * Math.min(1, Math.max(0, (COL.stim.forage - 0.1) / 0.4)) : 0; // herders at the aphids do not mark; on the way out by the colony's hunger now (Beckers et al. 1992)
+  if (lq > 0 && (nowOut || pherH[hi] * PSZ * voxMM < 10)) { // the trail runs between food and nest; inside, nestmates are stirred up by contact (Beckers et al. 1989/1992)
+    { const T = tGet(hi), M = pGet(pherM, pherMt, hi, ANT.tauM); pAdd(pherT, pherTt, hi, ANT.tauT, st * lq * (0.5 + 0.5 * M / (M + 5)) / (CROWD.on ? 1 + 0.3 * (a.onc || 0) : 1 + T / 6)); } // less trail on little-marked ground (Devigne et al. 2004; factor estimated) // per mm; less where she meets many nestmates head-on (Czaczkes et al. 2013, factor 0.3 per encounter estimated; with crowding off: less on a strong trail as a stand-in)
   }
   if (nowOut) a.odo = 0; else { a.odo = Math.min(a.odo + st, pherH[hi]); if (a.odo < pherH[hi]) pherH[hi] = a.odo; } // route to the exit
   if (COL.brood) { // route to the brood pile
@@ -1584,7 +1584,7 @@ function goHome(a, o) {
 // task allocation: response thresholds that shift with age (young: brood care, middle: building, old: foraging)
 function chooseTask(a) {
   const s = COL.stim, day = daylight(simNow), age = a.age + (simNow - a.born) / DAY;
-  if (COL.guardNeed > 0 && age > 15 && age < 90 && Math.random() < 0.5) { COL.guardNeed--; a.task = 'guard'; a.taskSince = simNow; a.state = 'go'; dropClaim(a); a.retinue = 0; return; }
+  if (COL.guardNeed > 0 && age > 15 && age < 90 && Math.random() < 0.5) { COL.guardNeed--; a.guardE = guardSpot(); a.guardAt = 0; a.task = 'guard'; a.taskSince = simNow; a.state = 'go'; dropClaim(a); a.retinue = 0; return; }
   const th = {nurse: age < 25 ? 0.15 : 0.6, dig: (age > 12 && age < 90 ? 0.25 : 0.55) * (a.dk || 1), forage: age > 40 ? 0.15 : 0.75};
   const w = {nurse: s.nurse, dig: s.dig, forage: s.forage * (0.75 + 0.25 * day)}, p = {idle: 0.35 + 0.15 * (1 - day)};
   for (const k in w) p[k] = w[k] * w[k] / (w[k] * w[k] + th[k] * th[k]);
@@ -1627,57 +1627,49 @@ function digSites() {
   }
   return n;
 }
-// a second entrance once the colony is large (mature Lasius niger nests have several openings; user's choice Dec. 2026).
-// Model: from 50 workers a crew of up to 4 diggers drives a gallery from the part of the nest nearest to a spot 15-50 mm (best ~30)
-// beside the first entrance obliquely up to the surface; it is open as soon as it breaks through (new openings arise
-// most likely from inside, when a gallery reaches the surface; Ameisen-Experte). Given up after 6 h without progress or 3 days.
+// further entrances as the colony grows (mature Lasius niger nests have several openings; user's choice Dec. 2026): a second
+// from 50 workers, a third from 200. A crew of up to 4 diggers drives a gallery from the part of the nest farthest from the
+// entrances obliquely upwards, away from the nearest entrance; where it breaks through follows from that (ants have no map;
+// new openings most likely arise from inside, when a gallery reaches the surface). Given up after 6 h without progress or 3 days.
 function topAt(x, z) { let y = VY - 1; while (y > 0 && !vox[x + (y - 1) * VX + z * SXY]) y--; return y; } // first free cell above the sand column
-function ex2SiteOk(x, z) {
-  const h = (topAt(x, z) - VYS) * voxMM; if (h > 2 || h < -3) return false; // not on the spoil heap or in a pit
-  const r = Math.round(3 / voxMM), y0 = Math.max(0, Math.round(VYS - 8 / voxMM)), y1 = Math.min(VY - 1, Math.round(VYS + 15 / voxMM));
-  if (x - r < 1 || x + r > VX - 2) return false;
-  for (let Z = Math.max(0, z - r); Z <= Math.min(VZ - 1, z + r); Z++) for (let Y = y0; Y <= y1; Y++) for (let X = x - r; X <= x + r; X++) if (obj[X + Y * VX + Z * SXY]) return false; // no stone or body over the spot
-  for (const f of food) if (!f.inside && Math.hypot(f.x - x, f.z - z) * voxMM < 8 + (f.r || 0)) return false;
-  if (COL.midden && Math.hypot(COL.midden.x - x, COL.midden.z - z) * voxMM < 8) return false;
-  return !(COL.ex2Bad || []).some(b => Math.abs(b - x) * voxMM < 5);
-}
-function ex2Pick() {
-  const z = COL.site.z, cands = [];
-  for (let dx = 15; dx <= 50; dx += 2) for (const sg of [-1, 1]) { const x = Math.round(COL.site.x + sg * dx / voxMM); if (ex2SiteOk(x, z)) cands.push(x); }
-  if (!cands.length) return null;
-  let best = null, bd = 1e9; const yS = VYS;
+const entrances = () => [{x: COL.site.x, z: COL.site.z}, ...(COL.exits || [])];
+const exitsWanted = n => 1 + (n >= 50 ? 1 : 0) + (n >= 200 ? 1 : 0);
+function guardSpot() { const E = entrances(), n = E.map(() => 0); for (const b of ants) if (!b.dead && b.task === 'guard') n[Math.min(E.length - 1, b.guardE || 0)]++; let k = 0; for (let i = 1; i < E.length; i++) if (n[i] < n[k]) k = i; return k; } // the entrance with the fewest guards
+function ex2Pick() { // start: a gallery 8+ mm deep (no chamber, 10+ mm from the brood) as far as possible from every entrance
+  const ents = entrances(), m = 8 / voxMM; let best = null, bs = -1e9;
   for (let pz = 0; pz < PZ; pz++) for (let py = 0; py < PY; py++) for (let px = 0; px < PX; px++) {
     const i = px + py * PX + pz * PX * PY; if (pherH[i] > 1e8) continue;
-    const x = px * PSZ + (PSZ >> 1), y = py * PSZ + (PSZ >> 1), zz = pz * PSZ + (PSZ >> 1);
-    if (!vin(x, y, zz) || (VYS - y) * voxMM < 8 || !antFree(x, y, zz) || inChamber(x, y, zz) || mmDist({x, y, z: zz}, COL.brood) < 10) continue; // a gallery, not a chamber or the brood
-    for (const cx of cands) { const d = Math.hypot(x - cx, y - yS) + Math.abs(Math.abs(cx - COL.site.x) * voxMM - 30) / voxMM * 0.3; if (d < bd) { bd = d; best = {x: cx, y: VYS, z, sx: x, sy: y, sz: zz}; } }
+    const x = px * PSZ + (PSZ >> 1), y = py * PSZ + (PSZ >> 1), z = pz * PSZ + (PSZ >> 1), dep = (VYS - y) * voxMM;
+    if (!vin(x, y, z) || dep < 8 || x < m || x > VX - 1 - m || !antFree(x, y, z) || inChamber(x, y, z) || mmDist({x, y, z}, COL.brood) < 10) continue;
+    if ((COL.ex2Bad || []).some(b => Math.abs(b - x) * voxMM < 5)) continue;
+    let dmin = 1e9, side = 1; for (const e of ents) { const d = Math.abs(x - e.x) * voxMM; if (d < dmin) { dmin = d; side = Math.sign(x - e.x) || (x < VX / 2 ? 1 : -1); } }
+    const sc = dmin - 0.3 * dep; if (sc > bs) { bs = sc; best = {sx: x, sy: y, sz: z, side, dmin}; }
   }
-  return best;
+  return best && best.dmin >= 12 ? best : null; // no part of the nest lies far enough from an entrance yet
 }
 function exit2Update(nw) {
   let E = COL.exit2;
-  if (E && E.done) return;
   const free = () => { for (const a of ants) a.ex2 = false; };
-  if (E && (simNow - E.last > 6 * HOUR || simNow - E.at > 3 * DAY)) { if (digMoist() > 0.2) (COL.ex2Bad = COL.ex2Bad || []).push(E.x); COL.exit2 = E = null; free(); } // stuck: try another spot (not counted in sand too dry or wet to dig)
+  if (E && (simNow - E.last > 6 * HOUR || simNow - E.at > 3 * DAY)) { if (digMoist() > 0.2) (COL.ex2Bad = COL.ex2Bad || []).push(E.sx); COL.exit2 = E = null; free(); } // stuck: start elsewhere (not counted in sand too dry or wet to dig)
   if (!E) {
-    if (COL.stage < 2 || nw < 50 || !COL.brood || simNow < (COL.ex2Next || 0)) return;
+    if (COL.stage < 2 || !COL.brood || entrances().length >= exitsWanted(nw) || simNow < (COL.ex2Next || 0)) return;
     const b = ex2Pick(); if (!b) { COL.ex2Next = simNow + HOUR; return; }
-    E = COL.exit2 = Object.assign(b, {done: false, at: simNow, last: simNow, tip: null, best: 1e9, pc: new Set()}); ex2Field(E);
+    E = COL.exit2 = Object.assign(b, {at: simNow, last: simNow, tip: null, best: 1e9, lat: 0.5, fails: 0, pc: new Set()}); ex2Field(E);
   }
-  if (ex2Open(E)) { ex2Done(E); free(); return; }
+  if (ex2Open(E)) { ex2Done(E); return; }
   if (simNow - (E.fAt || 0) > 1800) ex2Field(E);
   for (const a of ants) if (a.ex2 && (a.dead || a.task !== 'dig')) a.ex2 = false;
   let n = ants.filter(a => a.ex2).length;
   const want = a => !a.dead && !a.queen && !a.ex2 && !a.helpUntil && !a.carry && !a.load;
   for (const pass of [a => a.task === 'dig' && a.dk < 1, a => a.task === 'dig', a => a.task === 'idle']) for (const a of ants) { if (n >= 4) break; if (want(a) && pass(a)) { a.ex2 = true; if (a.task !== 'dig') { a.task = 'dig'; a.taskSince = simNow; a.state = 'go'; } n++; } }
 }
-function ex2Open(E) { // broken through: the gallery's end itself, or a face neighbour of it, is open air at the surface
-  const t = E.tip; if (!t || !antFree(t.x, t.y, t.z) || Math.hypot(t.x - COL.site.x, t.z - COL.site.z) * voxMM < 10) return false;
+function ex2Open(E) { // broken through: the gallery's end itself, or a face neighbour of it, is open air at the surface, away from the other entrances
+  const t = E.tip; if (!t || !antFree(t.x, t.y, t.z) || entrances().some(e => Math.hypot(t.x - e.x, t.z - e.z) * voxMM < 10)) return false;
   if (outside(t.x, t.y, t.z)) return true;
   for (const f of FACES) { const X = t.x + f[0], Y = t.y + f[1], Z = t.z + f[2]; if (vin(X, Y, Z) && antFree(X, Y, Z) && outside(X, Y, Z)) return true; }
   return false;
 }
-function ex2Done(E) { E.done = true; E.doneAt = simNow; if (E.tip) { E.x = E.tip.x; E.z = E.tip.z; } }
+function ex2Done(E) { (COL.exits = COL.exits || []).push({x: E.tip.x, z: E.tip.z, at: simNow}); COL.exit2 = null; for (const a of ants) a.ex2 = false; }
 // the crew's way to the dig face: distance through the known galleries (breadth-first on the pheromone grid)
 let ex2F = null, ex2Q = null;
 function ex2Field(E) {
@@ -1698,7 +1690,7 @@ function colonyStimuli() {
   COL.stim.nurse = Math.min(1, (hungryL + misplaced * 2 + 1) / (1 + nurses * 3) * (brood.length || COL.queen && !COL.queen.dead ? 1 : 0.2));
   COL.thirst = w.filter(a => a.wat < 0.4 * BIO.watMax).length / Math.max(1, w.length);
   if (w.length >= BIO.sexAt && (!COL.sexFrom || simNow - COL.sexFrom > 365 * DAY)) COL.sexFrom = simNow; // the yearly sexual brood
-  COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.min(3, Math.max(1, Math.round(BIO.guardFrac * w.length))) - w.filter(a => a.task === 'guard').length : 0;
+  COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.min(3 * entrances().length, Math.max(entrances().length, Math.round(BIO.guardFrac * w.length))) - w.filter(a => a.task === 'guard').length : 0; // up to 3 at each entrance
   { // pupae go where it is clearly warmer (>= 1 °C, back below 0.5 °C): up under the lamp by day, deeper at night
     const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), dry = moisture < 12, by = COL.brood ? COL.brood.y : 0;
     const gU = cs.length ? nestTemp(Math.max(...cs)) - nestTemp(by) : 0, gD = cs.length ? nestTemp(Math.min(...cs)) - nestTemp(by) : 0;
@@ -1791,7 +1783,7 @@ function actWorker(a) {
   switch (a.state) { // finishing timed actions
     case 'dig': {
       const t = a.target;
-      if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; digLog(x, y, z); if (a.ex2 && COL.exit2 && !COL.exit2.done && ex2Open(COL.exit2)) { ex2Done(COL.exit2); for (const b of ants) b.ex2 = false; } pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
+      if (t >= 0 && vox[t] && !obj[t] && !a.carry) { const x = t % VX, y = ((t / VX) | 0) % VY, z = (t / SXY) | 0; takeGrain(a, t); COL.dugN++; digLog(x, y, z); if (a.ex2 && COL.exit2 && ex2Open(COL.exit2)) ex2Done(COL.exit2); pAdd(pherD, pherDt, pIdx(x, y, z), ANT.tauD, 4); a.pellets++; a.since = simNow; a.exit = null; }
       a.state = 'go'; a.h.negate(); return 0.1;
     }
     case 'drop': if (a.carry && !placeGrain(a)) return antMove(a, {}); a.state = 'go'; a.h.negate(); if (a.task === 'dig' && Math.random() < 0.3) { a.state = 'groom'; return rnd(5, 20); } return 0.2; // now and then she cleans the sand off after a load, but builders do not rest (user's choice), so the nest grows faster than in reality
@@ -1824,6 +1816,7 @@ function actWorker(a) {
     case 'alarm': { // alarm (Lasius: low concentration attracts, high excites; Wilson & Regnier 1971): nurses take the brood to safety, others come and dig the buried one out
       const A = pGet(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA);
       if (simNow >= a.calmAt || A < 0.15) { a.state = 'go'; a.calmAt = simNow; return 0.1; }
+      { const dt = simNow - (a.aT || -1e9); a.aT = simNow; if (dt > 0 && dt < 5) pAdd(pherA, pherAt, pIdx(a.x, a.y, a.z), ANT.tauA, 0.002 * dt); } // alarmed workers release a little alarm substance themselves (amplification, Wilson & Regnier 1971; 0.002/s estimated, kept below what sets off others on its own)
       const near = COL.brood && COL.lastAlarm && mmDist(COL.lastAlarm, COL.brood) <= 10;
       if (a.task === 'nurse' && near) { // evacuation (Hölldobler & Wilson 1990): brood away from trouble close to the brood pile, deeper, never out
         if (a.load && a.load.kind === 'brood') return antMove(a, {alarm: true, down: 0.6, noise: 1.5});
@@ -1963,33 +1956,34 @@ function actWorker(a) {
           if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = COL.brood ? {...a.exit} : {...COL.site}; a.dropDist = rnd(6, 18) / voxMM; } // crater wall 1-2 cm from the hole; founders all return to the one shaft
           // she drops where others dropped shortly before (pellets carry a pheromone: P ∝ 1 + k·tanh(S), Khuong et al. 2016), at the latest at her own distance
           const dd = Math.hypot(a.x - a.exit.x, a.z - a.exit.z), S = dd > 4 / voxMM ? pGet(pherS, pherSt, pIdx(a.x, a.y, a.z), 1000) : 0;
-          if ((dd >= a.dropDist || Math.random() < 0.3 * Math.tanh(S * 0.5)) && Math.hypot(a.x - COL.site.x, a.z - COL.site.z) * voxMM >= 8 && (!COL.exit2 || Math.hypot(a.x - COL.exit2.x, a.z - COL.exit2.z) * voxMM >= 8) && Math.hypot(a.x - a.home.x, a.z - a.home.z) * voxMM >= 8 && (!COL.brood || mmDist(a, COL.brood) >= 6)) { a.state = 'drop'; return ANT.drop; } // never at the mouth of the shaft: loose spoil would roll back in
+          if ((dd >= a.dropDist || Math.random() < 0.3 * Math.tanh(S * 0.5)) && entrances().every(e => Math.hypot(a.x - e.x, a.z - e.z) * voxMM >= 8) && Math.hypot(a.x - a.home.x, a.z - a.home.z) * voxMM >= 8 && (!COL.brood || mmDist(a, COL.brood) >= 6)) { a.state = 'drop'; return ANT.drop; } // never at the mouth of the shaft: loose spoil would roll back in
           return antMove(a, {away: a.exit});
         }
         // after long carrying she may leave the load inside, but only in a tunnel away from brood and chambers (L. niger
         // backfills old galleries, never the brood rooms), preferably in a dead end where it blocks nobody
         const carried = simNow - a.since, Sin = carried > 120 ? pGet(pherS, pherSt, pIdx(a.x, a.y, a.z), 1000) : 0;
-        if ((carried > 300 || Sin > 0.5) && (!COL.brood || mmDist(a, COL.brood) >= 6) && !inChamber(a.x, a.y, a.z) && !(COL.exit2 && !COL.exit2.done && COL.exit2.pc.has(pIdx(a.x, a.y, a.z))) && (carried > 900 || freeFrac(a) < 0.7 * TUN_FRAC)) { if (window.__dropHook) window.__dropHook(a); a.state = 'drop'; return ANT.drop; }
+        if ((carried > 300 || Sin > 0.5) && (!COL.brood || mmDist(a, COL.brood) >= 6) && !inChamber(a.x, a.y, a.z) && !(COL.exit2 && COL.exit2.pc.has(pIdx(a.x, a.y, a.z))) && (carried > 900 || freeFrac(a) < 0.7 * TUN_FRAC)) { if (window.__dropHook) window.__dropHook(a); a.state = 'drop'; return ANT.drop; }
         return antMove(a, {field: i => pherH[i], up: 0.8, to: a.home, toW: 0.5});
       }
-      const E = a.ex2 && COL.exit2 && !COL.exit2.done ? COL.exit2 : null;
+      const E = a.ex2 && COL.exit2 ? COL.exit2 : null;
       if (E) { // the second entrance's crew: to the end of their gallery (at first the nearest part of the nest) and on up towards the spot
         const face = E.tip || {x: E.sx, y: E.sy, z: E.sz};
         if (!under) return goHome(a, {toW: 1.3});
         const fd = ex2F ? ex2F[pIdx(a.x, a.y, a.z)] * PSZ * voxMM : 1e9; // way through the galleries, not through the wall
         if (fd > ANT.reach + 2 || mmDist(a, face) > ANT.reach + 1.5) return antMove(a, fd < 1e8 ? {field: i => ex2F[i], to: face, toW: 0.5, noise: 1.2, dig: true} : {to: face, toW: 1.5, noise: 1.2, dig: true});
-        if (Math.random() < 0.05 * digMoist() * 4) { // biting on: the gallery's axis points at the spot on the real surface, straight up once close
+        if (Math.random() < 0.05 * digMoist() * 4) { // biting on: the gallery climbs, leaning away from the nearest entrance
+          if (CROWD.on && Math.random() < 0.3 && crowd(a, 4) >= 2) { a.h.negate(); a.backUntil = simNow + rnd(15, 40); a.backUp = true; COL.rev = (COL.rev || 0) + 1; COL.revTip = (COL.revTip || 0) + 1; return antMove(a, {}); } // a crowded gallery end: turn back as at any tip
           const c = freeCentre(a.x, a.y, a.z), sh = freeShape(c, a.h); Object.assign(c, sh);
-          const ty = topAt(E.x, E.z); let gx = E.x - c.x, gy = ty - c.y, gz = E.z - c.z; let gl = Math.hypot(gx, gy, gz);
-          if (gl * voxMM < 3) { gx = -gX; gy = -gY; gz = 0; gl = Math.hypot(gx, gy) || 1; } gx /= gl; gy /= gl; gz /= gl;
-          c.ax = gx; c.ay = gy; c.az = gz; a.h.set(gx, gy, gz);
+          let gx = -gX + E.lat * E.side * -gY, gy = -gY + E.lat * E.side * gX; const gl = Math.hypot(gx, gy) || 1; gx /= gl; gy /= gl;
+          c.ax = gx; c.ay = gy; c.az = 0; a.h.set(gx, gy, 0);
           let t = pickDigCell(a, 'tunnel', c); if (t < 0) t = pickDigCell(a, 'bud');
           if (window.__evalHook) window.__evalHook(a, 'exit2', sh.f, 1);
           if (t >= 0) {
-            const X = t % VX, Y = ((t / VX) | 0) % VY, Z = (t / SXY) | 0, d = Math.hypot(E.x - X, ty - Y, E.z - Z);
-            E.pc.add(pIdx(X, Y, Z)); if (d < E.best) { E.best = d; E.tip = {x: X, y: Y, z: Z}; E.last = simNow; ex2Field(E); } // progress only when the gallery gets closer
+            const X = t % VX, Y = ((t / VX) | 0) % VY, Z = (t / SXY) | 0, d = topAt(X, Z) - Y;
+            E.pc.add(pIdx(X, Y, Z)); if (d < E.best) { E.best = d; E.tip = {x: X, y: Y, z: Z}; E.last = simNow; E.fails = 0; ex2Field(E); } // progress: the gallery's end comes closer to the surface
             if (window.__digHook) window.__digHook(a, t, 'exit2', sh.f); a.target = t; a.state = 'dig'; return digTime();
           }
+          if (++E.fails > 15) { E.fails = 0; E.lat += 0.4; if (E.lat > 2) { E.lat = 0.5; E.side = -E.side; } } // blocked (a stone above): lean further aside, then try the other side
         }
         return antMove(a, {to: face, toW: 0.6, noise: 1.5, dig: true});
       }
@@ -2042,10 +2036,12 @@ function actWorker(a) {
       }
       return goHome(a, {toW: 1.3, dig: true});
     }
-    case 'guard': { // a few workers wait just inside the entrance, touch every ant coming in (nestmate check by its odour) and are the first to meet an alarm
-      if (!under) return goHome(a);
+    case 'guard': { // a few workers wait just inside an entrance, touch every ant coming in (nestmate check by its odour) and are the first to meet an alarm
+      const ge = entrances()[a.guardE || 0] || entrances()[0];
+      if (!under) { a.home = {x: ge.x, y: topAt(ge.x, ge.z), z: ge.z}; return goHome(a); } // over the surface to her own entrance
       const h = pherH[pIdx(a.x, a.y, a.z)], hm = h < 1e8 ? h * PSZ * voxMM : 1e9;
       if (!a.guardAt) a.guardAt = rnd(2, 8); // each guard has her own post 2-8 mm inside, so a few guards do not plug the entrance
+      if (hm <= a.guardAt + 2 && Math.hypot(a.x - ge.x, a.z - ge.z) * voxMM > a.guardAt + 6) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1}); // at another entrance: out and over
       if (hm > a.guardAt) return antMove(a, {field: i => pherH[i], up: 0.7, noise: 1});
       a.state = 'guard'; return rnd(5, 15); // short spells: the alarm check below runs between them
     }
@@ -2829,7 +2825,7 @@ const MON_TILES = [
   ['Arbeiterinnen', s => s.w, v => nfI(v)],
   ['Brut (Eier · Larven · Puppen)', s => s.eg + s.la + s.pu, (v, s) => `${s.eg} · ${s.la} · ${s.pu}`],
   ['Nest', s => s.void, (v, s) => nfI(v) + ' / ' + nfI(s.target) + ' mm³'],
-  ['Aktive Grabstellen (10 min)', s => s.sites || 0, (v, s) => nfI(v) + (COL.exit2 ? COL.exit2.done ? ' · 2 Eingänge' : ' · 2. Eingang im Bau' : '')],
+  ['Aktive Grabstellen (10 min)', s => s.sites || 0, (v, s) => nfI(v) + (COL.exits && COL.exits.length ? ` · ${COL.exits.length + 1} Eingänge` : '') + (COL.exit2 ? ` · Eingang im Bau${COL.exit2.tip ? ', noch ' + Math.max(0, COL.exit2.best * voxMM).toFixed(0) + ' mm' : ''}` : '')],
   ['Grabrate (6 h)', (s, p) => monRate(s, p, 'dug', 6), v => v.toFixed(1).replace('.', ',') + ' mm³/h'],
   ['Futtereintrag (24 h)', (s, p) => monRate(s, p, 'fin', 24) * 24, v => v.toFixed(1).replace('.', ',') + ' mg/Tag'],
   ['Protein im Nest', s => s.store, v => v.toFixed(2).replace('.', ',') + ' mg'],
@@ -3316,7 +3312,7 @@ function pherViewUpdate(now) {
     if (on('D') && pherD[i]) add(PH.D, sat(pGet(pherD, pherDt, i, ANT.tauD) * 0.25));
     if (on('T') && pherT[i]) add(PH.T, sat(pGet(pherT, pherTt, i, ANT.tauT) * 0.25));
     if (on('S') && pherS[i]) add(PH.S, sat(pGet(pherS, pherSt, i, 1000) * 0.5));
-    if (on('F') && pherF[i] < 1e8 && t - pherFt[i] < ANT.tauT) { const T = tGet(i); if (T > 0.2) add(PH.F, 0.4 + 0.5 * sat(T * 0.25)); }
+    if (on('F') && pherF[i] < 1e8) { const T = tGet(i); add(PH.F, t - pherFt[i] < ANT.tauT && T > 0.2 ? 0.4 + 0.5 * sat(T * 0.25) : 0.37); } // old, no longer valid routes faint
     if (on('A') && pherA[i]) add(PH.A, sat(pGet(pherA, pherAt, i, ANT.tauA) * 1.5));
     if (on('M') && pherM[i]) add(PH.M, sat(pGet(pherM, pherMt, i, ANT.tauM) * 0.2));
     if (on('H') && pherH[i] < 1e8) add(PH.H, 0.15 + 0.5 * Math.exp(-pherH[i] / 60));
@@ -3446,7 +3442,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 // hook for a later ant-colony simulation that reads and writes the voxel sand
-window.terrarium = {PERF, CROWD, ex2: {ex2SiteOk, ex2Pick, topAt, digSites}, get queen3d() { return queen3d; }, queenIK: dt => rigIK(queen3d, dt), get workerVAT() { return workerVAT; }, get worker3d() { return worker3d; }, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
+window.terrarium = {PERF, CROWD, ex2: {ex2Pick, topAt, digSites, entrances}, get queen3d() { return queen3d; }, queenIK: dt => rigIK(queen3d, dt), get workerVAT() { return workerVAT; }, get worker3d() { return worker3d; }, terr, alates, nestTemp, actsText, actGroup, controls, get conN() { return conN; }, get crumN() { return crumN; }, consolidate, recountLoose, simGPU, renderer, camera, get marker() { return marker; }, get gpu() { return gpu; }, VX, VY, VZ, VYL, VYS, VOX, vox, vvx, vvy, act, step, touch, vfree, vin, i3, vol, terr, generate, sup, obj, bodies, addBody, ants, brood, food, COL, BIO, addFood, dropAnt, dropFood, addWorker, freeCentre, freeShape, TUN_FRAC, nestTarget, chamberDug, pherH, pherB, tGet, spawnAnt, ANT, colonySummary, describeAnt, get effScale() { return effScale; }, get antClock() { return antClock; }, get timeScale() { return timeScale; }, set timeScale(v) { timeScale = v; }, catchUpStart, get catchUp() { return catchUp; }, applyMoisture, sandProps, CONS_N, MATERIALS, SAND, placeBody, supSolve, supSolveDirty, sbs, setCohesion, countLoose, get gravity() { return [gX, gY]; }};
 }
 </script>
 </body>
