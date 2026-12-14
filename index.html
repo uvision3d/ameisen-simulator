@@ -2026,6 +2026,7 @@ function eclose(b) { // a new worker leaves the cocoon (helped by nurses)
 function antAct(a) {
   simNow = a.t;
   if (a.dead) return 3600;
+  if (a.fromFood && a.task !== 'forage' && a.task !== 'tend') { COL.inSug += a.tripSug || 0; a.tripSug = 0; a.fromFood = false; a.layQ = 0; } // only a forager on her way home from a source marks the food trail; a change of task ends the trip
   if (!vin(a.x, a.y, a.z)) { a.x = Math.max(0, Math.min(VX - 1, a.x)); a.y = Math.max(0, Math.min(VY - 1, a.y)); a.z = Math.max(0, Math.min(VZ - 1, a.z)); return 0.05; }
   const i = a.x + a.y * VX + a.z * SXY;
   if (vox[i] || obj[i]) { // buried: alarm, take the grain if possible, otherwise squeeze into free space
