@@ -665,7 +665,12 @@ try { const v = localStorage.getItem('ameisenfarm-moisture'); if (v !== null && 
 function applyMoisture(m) { moisture = m; const p = sandProps(m / 100); setCohesion(p.span); FRICT = Math.min(0.32, Math.max(0.03, 0.32 - 0.009 * (p.th - 32))); }
 applyMoisture(moisture);
 // ants hardly dig in dry or waterlogged sand (Monaenkova et al. 2015): dig rate follows the capillary strength curve
-const digMoist = () => { const S = moisture / 100; return Math.min(1, 6.75 * S * (1 - S) ** 2 / 0.5); };
+// moisture gradient (user's choice, Dec. 2026): the slider sets the mean; the sand is wetter at the bottom (water drains down, capillary
+// fringe) and drier at the top under the lamp: -10 points at the surface, +15 at the floor (estimate; ant-expert review). The sand's
+// strength (cohesion, angle of repose) stays uniform; the gradient acts on digging, drinking, brood and fungus
+const moistAt = y => Math.max(0, Math.min(100, moisture + 25 * (Math.min(1, Math.max(0, (VYS - y) / VYS)) - 0.4)));
+const digMoistS = m => { const S = m / 100; return Math.min(1, 6.75 * S * (1 - S) ** 2 / 0.5); };
+const digMoist = y => digMoistS(y == null ? moisture : moistAt(y));
 const atGlass = (x, z) => x === 0 || z === 0 || x === VX - 1 || z === VZ - 1;
 const sup = new Uint16Array(VN), obj = new Uint8Array(VN); // obj: 0 free, else id of the rigid body occupying the voxel
 let sb = null, supFull = 0, movedN = 0;
@@ -1157,7 +1162,7 @@ const wLife = age => 400 * ((age / 400) ** 1.5 - Math.log(1 - Math.random())) **
 // eggs per day: the queen lays more as the colony grows (founding queens a few a day, up to ~30 in a large colony), each egg needs protein
 const eggRate = w => Math.min(30, 1 + 0.05 * w);
 // how quickly a worker loses water (days of reserve per day): outside in the drier air, inside depending on the sand's moisture
-const watLoss = (out) => out ? BIO.watOut : BIO.watIn + Math.max(0, 0.1 - moisture / 100) / 0.1 * (BIO.watDry - BIO.watIn);
+const watLoss = (out, y) => out ? BIO.watOut : BIO.watIn + Math.max(0, 0.1 - (y == null ? moisture : moistAt(y)) / 100) / 0.1 * (BIO.watDry - BIO.watIn);
 const COL = {settled: false, brood: null, queen: null, born: 0, died: 0, eggsLaid: 0, stim: {nurse: 0, forage: 0, dig: 0.3}, nextStim: 0, dugN: 0, inProt: 0, inSug: 0, deaths: {hunger: 0, age: 0, thirst: 0, disease: 0}, digTry: 0, digHit: 0};
 let simNow = 0; // time of the ant that is acting (each ant runs on its own clock, the colony clock follows the slowest)
 const pherB = new Float32Array(PX * PY * PZ).fill(1e9);                                // route memory: distance to the brood pile
@@ -1228,7 +1233,7 @@ function resetAnts() {
   for (const x of alates) if (x.mesh) terr.remove(x.mesh);
   ants.length = brood.length = food.length = alates.length = 0;
   for (const f of [pherD, pherT, pherA, pherS, pherM]) f.fill(0); pherH.fill(1e9); pherB.fill(1e9); pherF.fill(1e9);
-  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.exit2 = null; COL.exits = []; COL.ex2Bad = []; COL.ex2Next = 0; COL.digLog = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; COL.flightDay = 0; COL.flown = 0; COL.bornSex = 0; COL.zoneKey = null; COL.warm = ''; COL.sexFrom = 0; COL.rainAt = null; COL.mBase = null; monReset();
+  Object.assign(COL, {settled: false, brood: null, goal: null, startMove: 0, born: 0, died: 0, eggsLaid: 0, nextStim: 0}); COL.goal = null; COL.midden = null; COL.nextNest = 0; COL.chambers = []; COL.exit2 = null; COL.exits = []; COL.voidLo = VY; COL.voidLoAcc = VY; COL.nestDepth = 0; COL.deepen = false; COL.ex2Bad = []; COL.ex2Next = 0; COL.digLog = []; COL.voidMM3 = 0; COL.voidAcc = 0; COL.voidZ = 0; COL.wantChamber = false; COL.stage = 0; COL.goalAt = 0; COL.lack = 1; COL.flightDay = 0; COL.flown = 0; COL.bornSex = 0; COL.zoneKey = null; COL.warm = ''; COL.sexFrom = 0; COL.rainAt = null; COL.mBase = null; monReset();
   const ex = Math.round(entrance.x), ez = Math.round(entrance.z), spots = surfaceCells(ex, ez, Math.round(10 / voxMM));
   const at = () => spots.length ? spots[(Math.random() * spots.length) | 0] : {x: ex, y: VYS + 1, z: ez};
   COL.queen = newAnt(at(), {queen: true, res: 40, life: 1e9, age: 400, path: [], prot: BIO.queenProt0}); // her own body reserves are enough for the first few eggs
@@ -1306,7 +1311,7 @@ function broodZones() {
   const L = floorNear({x: b.x + side * 5.5 / voxMM, y: b.y, z: b.z}, 2.5); if (L && mmDist(L, b) > 3) COL.zones.larva = L;
   // brood is moved after warmth and moisture (Lasius niger: up into the warm upper chambers by day, down at night and when the
   // top dries out; Hölldobler & Wilson 1990, Seifert 2018): pupae want it warmest, larvae follow only when it gets dry
-  const others = COL.chambers.filter(c => c !== ch && c.dug && (VYS - c.y) * voxMM >= 8).sort((p, q) => q.y - p.y), dry = moisture < 12;
+  const others = COL.chambers.filter(c => c !== ch && c.dug && (VYS - c.y) * voxMM >= 8).sort((p, q) => q.y - p.y), dry = moistAt(b.y) < 12;
   const floorOf = c => floorNear({x: c.x, y: c.y - CHAMBER.ry / voxMM + 1, z: VZ - 2}, 4);
   const down = dry || COL.warm === 'k', pc = down ? others[others.length - 1] : COL.warm === 'w' ? others[0] : null; // no gradient worth a move: they stay
   const P = pc && (down ? pc.y < b.y : pc.y > b.y) ? floorOf(pc) : floorNear({x: b.x - side * 6 / voxMM, y: b.y, z: b.z}, 3);
@@ -1357,7 +1362,7 @@ const CHAMBER = {rx: 7, ry: 2.9}; // chambers: flat, about 14 mm wide and ~6 mm 
 // ones are started as niches beside the tunnel once the colony needs room, spaced more widely the deeper they lie
 function addChamber(x, cy) {
   const m = CHAMBER.rx / voxMM + 1 / voxMM; x = Math.max(m, Math.min(VX - 1 - m, x)); // kept clear of the side walls
-  const rx = Math.max(4.5, CHAMBER.rx - 0.025 * (VYS - cy) * voxMM); // the nest is top-heavy: deeper chambers are smaller (Tschinkel 2004)
+  const rx = Math.max(4.5, CHAMBER.rx - 0.04 * (VYS - cy) * voxMM); // the nest is top-heavy: deeper chambers are smaller (Tschinkel 2004)
   COL.chambers.push({x, y: cy, z: VZ >> 1, rx}); return COL.chambers[COL.chambers.length - 1];
 }
 const chamberAt = (x, y, z) => { for (const c of COL.chambers) { const ex = (x - c.x) * voxMM / c.rx, ey = (y - c.y) * voxMM / CHAMBER.ry; if (ex * ex + ey * ey <= 1) return c; } return null; };
@@ -1428,7 +1433,7 @@ function pickDigCell(a, mode, c, site) {
       const ex = x - c.x, ey = y - c.y, ez = z - c.z, al = ex * c.ax + ey * c.ay + ez * c.az; // within a tunnel radius of the axis, near her
       const q = ex * ex + ey * ey + ez * ez; if (Math.abs(al) > LA || q - al * al > R2) continue;
       if (founding && (VYS - y) * voxMM < 6 && Math.hypot(x - COL.site.x, z - COL.site.z) * voxMM > REACH) continue; // founders sink one shaft
-      s += dn * 0.4 - fw * 0.5 - Math.sqrt(q) * voxMM * 0.8; // nearest first: the tunnel gets its full width around her before the tip moves on
+      s += dn * (COL.deepen && (a.y - COL.voidLo) * voxMM < 8 ? 1.0 : 0.4) - fw * 0.5 - Math.sqrt(q) * voxMM * 0.8; // nearest first: the tunnel gets its full width around her before the tip moves on
     } else if (mode === 'bud') { // into the wall ahead, where others have started before (building pheromone on the spot)
       if (fw < 0.5 || inChamber(x, y, z)) continue;
       s += dn * 0.5 + 1.5 * Math.tanh(pGet(pherD, pherDt, pIdx(x, y, z), ANT.tauD) * 0.1);
@@ -1599,10 +1604,10 @@ const nestTarget = (workers, br) => 200 + 75 * (workers + br.reduce((s, b) => s 
 // free volume under the surface, counted one depth slice per call so the cost is spread out (a full count every ~80 min)
 function nestVolumeStep() {
   // only cells with sand above them count: craters, pits from the dig tool or a tilted surface are not nest
-  const z = COL.voidZ; let n = 0;
-  for (let x = 0; x < VX; x++) { let cov = false; for (let y = VY - 1, i = x + y * VX + z * SXY; y >= 0; y--, i -= VX) { if (vox[i] !== 0 || obj[i] !== 0) cov = true; else if (cov) n++; } }
-  COL.voidAcc += n;
-  if (++COL.voidZ >= VZ) { COL.voidMM3 = COL.voidAcc * voxMM ** 3; COL.voidAcc = 0; COL.voidZ = 0; }
+  const z = COL.voidZ; let n = 0, lo = COL.voidLoAcc ?? VY;
+  for (let x = 0; x < VX; x++) { let cov = false; for (let y = VY - 1, i = x + y * VX + z * SXY; y >= 0; y--, i -= VX) { if (vox[i] !== 0 || obj[i] !== 0) cov = true; else if (cov) { n++; if (y < lo) lo = y; } } }
+  COL.voidAcc += n; COL.voidLoAcc = lo;
+  if (++COL.voidZ >= VZ) { COL.voidMM3 = COL.voidAcc * voxMM ** 3; COL.voidAcc = 0; COL.voidZ = 0; COL.voidLo = lo; COL.nestDepth = Math.max(0, (VYS - lo) * voxMM); COL.voidLoAcc = VY; } // deepest covered cavity
 }
 function chamberDug(c) { // free share of a chamber's cross-section below the surface (sampled every other cell); stays done once dug out
   if (c.dug) return 1;
@@ -1709,7 +1714,7 @@ function colonyStimuli() {
   if (w.length >= BIO.sexAt && (!COL.sexFrom || simNow - COL.sexFrom > 365 * DAY)) COL.sexFrom = simNow; // the yearly sexual brood
   COL.guardNeed = COL.brood && COL.stage >= 1 ? Math.min(3 * entrances().length, Math.max(entrances().length, Math.round(BIO.guardFrac * w.length))) - w.filter(a => a.task === 'guard').length : 0; // up to 3 at each entrance
   { // pupae go where it is clearly warmer (>= 1 °C, back below 0.5 °C): up under the lamp by day, deeper at night
-    const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), dry = moisture < 12, by = COL.brood ? COL.brood.y : 0;
+    const cs = COL.chambers.filter(c => c.dug && (VYS - c.y) * voxMM >= 8).map(c => c.y - CHAMBER.ry / voxMM), by = COL.brood ? COL.brood.y : 0, dry = moistAt(by) < 12;
     const gU = cs.length ? nestTemp(Math.max(...cs)) - nestTemp(by) : 0, gD = cs.length ? nestTemp(Math.min(...cs)) - nestTemp(by) : 0;
     const warm = gU > (COL.warm === 'w' ? 0.5 : 1) ? 'w' : gD > (COL.warm === 'k' ? 0.5 : 1) ? 'k' : ''; COL.warm = warm; const key = COL.chambers.length + warm + (dry ? 'd' : ''); if (COL.brood && key !== COL.zoneKey) { COL.zoneKey = key; broodZones(); } }
   COL.stim.forage = Math.min(1, Math.max(0, 1 - avgRes / BIO.resMax) * 1.6 + COL.thirst * 0.8 + (hungryL && store < 0.05 * hungryL ? 0.4 : 0) + (COL.queen && COL.queen.res < 20 ? 0.3 : 0));
@@ -1717,7 +1722,11 @@ function colonyStimuli() {
   // ~16 cm² in a thin arena): digging fades once the nest offers its target volume, and picks up again as the colony grows
   nestVolumeStep();
   const need = nestTarget(w.length, brood), lack = COL.lack = Math.max(0, need - COL.voidMM3) / need;
-  COL.stim.dig = COL.stage === 2 ? 0.03 + 0.6 * Math.min(1, lack * 2) : 1; // no proper nest yet: digging is urgent
+  // depth grows with the colony too (Tschinkel 2004/2015; user's choice Dec. 2026): target 15 + 8·N^0.45 mm (~38 mm at 10 workers,
+  // ~62 at 50, the floor from ~100), estimate after the ant expert. Until the nest reaches it, the deepest tips keep being dug
+  COL.depthT = Math.min(VYS * voxMM - 5, 15 + 8 * w.length ** 0.45); COL.deepen = COL.stage === 2 && (COL.nestDepth || 0) < COL.depthT - 2;
+  COL.stimDeep = 0.03 + 0.6 * Math.min(1, 0.3 * 2);
+  COL.stim.dig = COL.stage === 2 ? 0.03 + 0.6 * Math.min(1, Math.max(lack, COL.deepen ? 0.15 : 0) * 2) : 1; // no proper nest yet: digging is urgent
   // a further chamber once the colony needs room and every chamber so far is dug out
   if (lack < 0.05) COL.wantChamber = false; // the room was found by widening
   if (COL.brood && lack > 0.15 && !COL.wantChamber) { const open = COL.chambers.find(c => !c.dug); COL.wantChamber = !open || chamberDug(open) > 0.6 && COL.chambers.every(c => c.dug); }
@@ -1988,7 +1997,7 @@ function actWorker(a) {
         if (!under) return goHome(a, {toW: 1.3});
         const fd = ex2F ? ex2F[pIdx(a.x, a.y, a.z)] * PSZ * voxMM : 1e9; // way through the galleries, not through the wall
         if (fd > ANT.reach + 2 || mmDist(a, face) > ANT.reach + 1.5) return antMove(a, fd < 1e8 ? {field: i => ex2F[i], to: face, toW: 0.5, noise: 1.2, dig: true} : {to: face, toW: 1.5, noise: 1.2, dig: true});
-        if (Math.random() < 0.05 * digMoist() * 4) { // biting on: the gallery climbs, leaning away from the nearest entrance
+        if (Math.random() < 0.05 * digMoist(a.y) * 4) { // biting on: the gallery climbs, leaning away from the nearest entrance
           if (CROWD.on && Math.random() < 0.3 && crowd(a, 4) >= 2) { a.h.negate(); a.backUntil = simNow + rnd(15, 40); a.backUp = true; COL.rev = (COL.rev || 0) + 1; COL.revTip = (COL.revTip || 0) + 1; return antMove(a, {}); } // a crowded gallery end: turn back as at any tip
           const c = freeCentre(a.x, a.y, a.z), sh = freeShape(c, a.h); Object.assign(c, sh);
           let gx = -gX + E.lat * E.side * -gY, gy = -gY + E.lat * E.side * gX; const gl = Math.hypot(gx, gy) || 1; gx /= gl; gy /= gl;
@@ -2010,12 +2019,13 @@ function actWorker(a) {
       const site = COL.brood ? a.home : COL.site, atSite = under || Math.hypot(a.x - site.x, a.z - site.z) * voxMM < 2; // on the surface they dig only at the shaft
       // she digs where she is hemmed in (tunnel tip, tunnel still narrower than her body) and inside the chamber templates;
       // a new chamber is started where a tunnel has gone deep enough below the last one and the colony needs room
-      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * digMoist() * COL.stim.dig / 0.25;
+      const rate = !atSite ? 0 : ((under || !COL.brood ? ANT.digBase : ANT.digSurface) + ANT.digPher * Math.tanh(D * 0.15)) * digMoist(a.y) * (COL.deepen && (a.y - COL.voidLo) * voxMM < 8 ? Math.max(COL.stim.dig, COL.stimDeep) : COL.stim.dig) / 0.25;
       if (Math.random() < rate * 0.05) { // the surroundings are only felt out when she is about to dig
         let ch = under ? chamberAt(a.x, a.y, a.z) : null, confine = 1, kind = under ? 'tunnel' : 'surface', c = null, f = -1;
         if (under && !ch) {
           const depth = (VYS - a.y) * voxMM;
-          if (COL.wantChamber && depth > (COL.stage < 2 ? 15 : 8) && COL.chambers.every(k => Math.abs(k.y - a.y) * voxMM >= chamberGap(depth) || Math.abs(k.x - a.x) * voxMM > 3 * k.rx)) {
+          // new chambers go below the others, near the deepest point of the nest (user's choice Dec. 2026; Tschinkel 2004)
+          if (COL.wantChamber && depth > (COL.stage < 2 ? 15 : 8) && (COL.stage < 2 || depth >= (COL.nestDepth || 0) - 6) && COL.chambers.every(k => Math.abs(k.y - a.y) * voxMM >= chamberGap(depth) || Math.abs(k.x - a.x) * voxMM > 40)) {
             const side = Math.random() < 0.5 ? -1 : 1; ch = addChamber(a.x + side * (CHAMBER.rx - 2) / voxMM, a.y + (CHAMBER.ry - 1.2) / voxMM); COL.wantChamber = false; kind = 'newChamber';
             if (chamberAt(a.x, a.y, a.z) !== ch) ch = null;
           }
@@ -2050,7 +2060,7 @@ function actWorker(a) {
         if (a.bud && (a.bud.n <= 0 || simNow > a.bud.until)) a.bud = null; // given up after 5 tries or 10 min
         if (a.bud && !a.carry) return antMove(a, {to: a.bud, toW: 1, dig: true}); // back to her own side branch
         const oc = COL.chambers.find(k => !k.dug); if (oc && (a.dk < 1 || COL.stage < 2) && Math.random() < 0.6 / (1 + (COL.digIn || 0)) && !chamberAt(a.x, a.y, a.z)) return antMove(a, {to: oc, toW: 1, dig: true}); // the more are digging there already, the less it draws
-        return antMove(a, {down: 0.15, dig: true});
+        return antMove(a, {down: COL.deepen ? 0.5 : 0.15, dig: true}); // while the nest is not yet deep enough they head for its lowest tips
       }
       return goHome(a, {toW: 1.3, dig: true});
     }
@@ -2195,8 +2205,8 @@ function colonyTick(dt) {
     if (a.crop > 0 && a.res < max) { const mg = Math.min(a.crop, BIO.digest * d * 10, (max - a.res) / BIO.mgDays); a.crop -= mg; a.res += mg * BIO.mgDays; }
     const age = a.age + (simNow - a.born) / DAY, out = outside(a.x, a.y, a.z);
     // water: lost faster outside and in dry sand; underground in moist sand they drink from the film of water on the grains
-    a.wat -= d * watLoss(out) * (a.queen ? 0.5 : 1);
-    if (!out && moisture >= 12 && a.wat < 0.6 * BIO.watMax) a.wat = Math.min(BIO.watMax, a.wat + d * 4 * Math.min(1, (moisture - 10) / 10)); // visible water films from ~10-15 % saturation; below, the pore air is humid but there is nothing to drink
+    const mo = moistAt(a.y); a.wat -= d * watLoss(out, a.y) * (a.queen ? 0.5 : 1);
+    if (!out && mo >= 12 && a.wat < 0.6 * BIO.watMax) a.wat = Math.min(BIO.watMax, a.wat + d * 4 * Math.min(1, (mo - 10) / 10)); // visible water films from ~10-15 % saturation; below, the pore air is humid but there is nothing to drink
     if (a.wcrop > 0 && a.wat < BIO.watMax) { const mg = Math.min(a.wcrop, (BIO.watMax - a.wat) / BIO.watMg); a.wcrop -= mg; a.wat += mg * BIO.watMg; }
     // fungus (Metarhizium/Beauveria): spores on the cuticle penetrate within about a day unless groomed off; then she dies in 2-4 days
     if (a.spo > 0) {
@@ -2207,10 +2217,10 @@ function colonyTick(dt) {
     const why = a.res <= 0 ? 'hunger' : a.wat <= 0 ? 'thirst' : a.infAt && simNow >= a.dieAt ? 'disease' : age > a.life ? 'age' : null;
     if (why) { a.dead = true; a.deadAt = simNow; a.state = 'dead'; a.fung = why === 'disease'; COL.died++; if (!a.queen) COL.deaths[why]++; dropClaim(a); if (a.load) { if (a.load.ref) a.load.ref.carried = null; a.load = null; } for (const c of ants) if (c.load && c.load.ref === a) c.load = null; }
   }
-  for (const a of ants) if (a.dead && a.fung && !a.sporing && moisture >= 20 && simNow - a.deadAt > (a.sporAt = a.sporAt || rnd(...BIO.sporulate) * DAY)) a.sporing = true; // a fungus-killed body grows conidia after ~4-6 days, only when it is moist (lab protocols; estimate)
-  const dryRate = moisture < 4 ? (4 - Math.max(0, moisture)) / 4 * 0.5 : 0; // eggs and larvae dry out only in nearly dry sand (down to ~4 % saturation the pore air stays near 100 % RH); pupae in cocoons less
+  for (const a of ants) if (a.dead && a.fung && !a.sporing && moistAt(a.y) >= 20 && simNow - a.deadAt > (a.sporAt = a.sporAt || rnd(...BIO.sporulate) * DAY)) a.sporing = true; // a fungus-killed body grows conidia after ~4-6 days, only when it is moist (lab protocols; estimate)
+  const dryAt = y => { const m = moistAt(y); return m < 4 ? (4 - m) / 4 * 0.5 : 0; }; // eggs and larvae dry out only in nearly dry sand (down to ~4 % saturation the pore air stays near 100 % RH); pupae in cocoons less
   for (const b of brood.slice()) {
-    if (dryRate && !b.carried && Math.random() < 1 - Math.exp(-dryRate * (b.kind === 'pupa' ? 0.3 : 1) * d)) { brood.splice(brood.indexOf(b), 1); if (b.mesh) terr.remove(b.mesh); COL.broodDried = (COL.broodDried || 0) + 1; continue; }
+    const dryRate = dryAt(b.y); if (dryRate && !b.carried && Math.random() < 1 - Math.exp(-dryRate * (b.kind === 'pupa' ? 0.3 : 1) * d)) { brood.splice(brood.indexOf(b), 1); if (b.mesh) terr.remove(b.mesh); COL.broodDried = (COL.broodDried || 0) + 1; continue; }
     const age = b.dev = (b.dev ?? (simNow - b.stage) / DAY) + d * devRate(b.y); // physiological age in days at 24 °C
     if (b.kind === 'egg' && age >= BIO.egg) { b.kind = 'larva'; b.stage = simNow; b.dev = 0; b.lastFed = b.lastProt = simNow; }
     else if (b.kind === 'larva') {
@@ -2462,12 +2472,14 @@ const SEG_NECK = [0, 0.00076, 0.00120], SEG_PET = [0, 0.00062, -0.00012];
 const SEG_GLSL = /* glsl */`
     attribute vec2 vatSeg;
     vec3 segRotX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
-    vec3 segBend(vec3 p, vec2 b) {
+    vec3 segRotY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
+    // b = head pitch, gaster pitch, head yaw, gaster yaw (rad; pitch about model x, then yaw about model y)
+    vec3 segBend(vec3 p, vec4 b) {
       const vec3 NECK = vec3(${SEG_NECK.join(', ')}), PET = vec3(${SEG_PET.join(', ')});
-      p = NECK + segRotX(p - NECK, b.x * vatSeg.x);
-      return PET + segRotX(p - PET, b.y * vatSeg.y);
+      p = NECK + segRotY(segRotX(p - NECK, b.x * vatSeg.x), b.z * vatSeg.x);
+      return PET + segRotY(segRotX(p - PET, b.y * vatSeg.y), b.w * vatSeg.y);
     }
-    vec3 segBendN(vec3 n, vec2 b) { return segRotX(n, b.x * vatSeg.x + b.y * vatSeg.y); }
+    vec3 segBendN(vec3 n, vec4 b) { n = segRotY(segRotX(n, b.x * vatSeg.x), b.z * vatSeg.x); return segRotY(segRotX(n, b.y * vatSeg.y), b.w * vatSeg.y); }
 `;
 const segToModel = (mesh, root) => { root.updateWorldMatrix(true, true); return mesh.matrixWorld.clone().premultiply(root.matrixWorld.clone().invert()); }; // mesh space (quantised) -> model metres
 function segWeights(THREE, mesh, root) { // rest pose by skinning (gltfpack puts the dequantisation into the inverse bind matrices) // from the skin: everything on the head or its antennae -> head; body behind the petiole joint -> gaster (soft over the petiole)
@@ -2512,7 +2524,7 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
   };
 
   const VAT_HEAD = /* glsl */`
-    attribute vec2 vatBend;               // head, gaster pitch of this instance (rad, about model x)
+    attribute vec4 vatBend;               // head, gaster pitch, head, gaster yaw of this instance (rad)
     ${SEG_GLSL}
     uniform highp usampler2D uVat;
     uniform vec3 uVatMin, uVatMax;
@@ -2566,7 +2578,7 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
   const anim = new THREE.InstancedBufferAttribute(new Float32Array(4 * maxCount), 4);
   anim.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('vatAnim', anim);
-  const bend = new THREE.InstancedBufferAttribute(new Float32Array(2 * maxCount), 2);
+  const bend = new THREE.InstancedBufferAttribute(new Float32Array(4 * maxCount), 4);
   bend.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('vatBend', bend);
   const mesh = new THREE.InstancedMesh(geo, material, maxCount);
@@ -2581,13 +2593,13 @@ function createWorkerVAT(THREE, gltf, bin, meta, maxCount = 256) {
     get count() { return mesh.count; },
     set count(n) { mesh.count = Math.min(n, maxCount); },
     clipNames: Object.keys(clips),
-    setInstance(i, matrix, clip = 'idle', { speed = 1, phase = 0, head = 0, gaster = 0 } = {}) {
+    setInstance(i, matrix, clip = 'idle', { speed = 1, phase = 0, head = 0, gaster = 0, headYaw = 0, gasterYaw = 0 } = {}) {
       const c = clips[clip];
       if (!c) throw new Error('worker VAT: unknown clip ' + clip);
       if (matrix) { mesh.setMatrixAt(i, matrix); mesh.instanceMatrix.needsUpdate = true; }
       anim.setXYZW(i, c.rowStart, c.frames, c.fps * speed, phase);
       anim.needsUpdate = true;
-      bend.setXY(i, head, gaster); bend.needsUpdate = true;
+      bend.setXYZW(i, head, gaster, headYaw, gasterYaw); bend.needsUpdate = true;
     },
     update(time) { uniforms.uVatTime.value = time; },
     // load_socket of instance i at `time` (same timing as the shader) -> model matrix in target
@@ -2618,8 +2630,8 @@ if (W3D) (async () => {
   const holder = new THREE.Group(); holder.add(root); holder.visible = false; terr.add(holder);
   const mixer = new THREE.AnimationMixer(root), act = Object.fromEntries(g.animations.map(c => [c.name, mixer.clipAction(c)]));
   const sk = meshes.find(m => m.isSkinnedMesh), sM = sk ? segToModel(sk, root) : new THREE.Matrix4(), sN = new THREE.Matrix3().getNormalMatrix(sM);
-  const bendU = {value: new THREE.Vector2()}, segU = {uSegM: {value: sM}, uSegMi: {value: sM.clone().invert()}, uSegN: {value: sN}, uSegNi: {value: sN.clone().invert()}};
-  const segPatch = sh => { Object.assign(sh.uniforms, segU, {uBend: bendU}); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uBend; uniform mat4 uSegM, uSegMi; uniform mat3 uSegN, uSegNi;\n' + SEG_GLSL)
+  const bendU = {value: new THREE.Vector4()}, segU = {uSegM: {value: sM}, uSegMi: {value: sM.clone().invert()}, uSegN: {value: sN}, uSegNi: {value: sN.clone().invert()}};
+  const segPatch = sh => { Object.assign(sh.uniforms, segU, {uBend: bendU}); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uBend; uniform mat4 uSegM, uSegMi; uniform mat3 uSegN, uSegNi;\n' + SEG_GLSL)
     .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed = (uSegMi * vec4(segBend((uSegM * vec4(transformed, 1.0)).xyz, uBend), 1.0)).xyz;')
     .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\nobjectNormal = uSegNi * segBendN(uSegN * objectNormal, uBend);'); };
   for (const m of meshes) if (m.isSkinnedMesh) { // the same segment bend as the VAT instances, after skinning, in model space
@@ -2640,7 +2652,7 @@ function vatAnt(a, i, t, dt) { // one worker as a VAT instance: model origin on 
   if (clip !== a.vc) { a.vc = clip; a.vs = sp; a.vph = Math.random() * 10; }
   else if (sp !== a.vs) { a.vph = (t + a.vph) * a.vs / sp - t; a.vs = sp; } // new pace without a jump in the cycle
   _wu.set(0, 1, 0).applyQuaternion(a.mesh.quaternion); _wp.copy(p).addScaledVector(_wu, -0.5 * VOX);
-  workerVAT.setInstance(i, _wm.compose(_wp, a.mesh.quaternion, _ws), clip, {speed: sp, phase: a.vph, head: a.bH || 0, gaster: a.bG || 0});
+  workerVAT.setInstance(i, _wm.compose(_wp, a.mesh.quaternion, _ws), clip, {speed: sp, phase: a.vph, head: a.bH || 0, gaster: a.bG || 0, headYaw: a.yH || 0, gasterYaw: a.yG || 0});
 }
 function worker3dUpdate(a, dt) { // the followed worker as the skinned model with foot IK
   const Q = worker3d;
@@ -2652,7 +2664,7 @@ function worker3dUpdate(a, dt) { // the followed worker as the skinned model wit
   if (want !== Q.cur) { Q.act[want].reset().fadeIn(0.2).play(); if (Q.cur) Q.act[Q.cur].fadeOut(0.2); Q.cur = want; }
   if (want === 'walk' || want === 'carry') Q.act[want].timeScale = Math.min(3, Math.max(0.3, v / 3.5));
   for (const l of Q.legs || []) for (const b of l.b) b.quaternion.copy(b.userData.q0);
-  Q.mixer.update(dt); Q.bendU.value.set(a.bH || 0, a.bG || 0);
+  Q.mixer.update(dt); Q.bendU.value.set(a.bH || 0, a.bG || 0, a.yH || 0, a.yG || 0);
   Q.holder.quaternion.copy(a.mesh.quaternion);
   Q.holder.position.copy(Q.base).addScaledVector(_v.set(0, 1, 0).applyQuaternion(Q.holder.quaternion), Q.hOff); if (a.vo) Q.holder.position.add(a.vo);
   const u = a.under; // climbing over a nestmate: the feet stand on her back
@@ -2686,7 +2698,7 @@ function orientOnSurface(a) {
 // body segments follow the ground under them (Dez. 2026): the surface normal is sampled under the head (1.4 mm ahead) and under the
 // gaster (1.6 mm behind; queen 2.6 / 3.2 mm) and each segment turns about the cross axis towards it, so at the foot of a wall the head
 // rises while the gaster stays on the floor, and over an edge the head bends down. Angle about model x: positive = front end down, back end up.
-const SEG = {headDown: 40, headUp: 25, gasUp: 30, gasDown: 45, rate: 8}, _gN = new THREE.Vector3(), _gF = new THREE.Vector3(), _gU = new THREE.Vector3();
+const SEG = {headDown: 40, headUp: 25, gasUp: 30, gasDown: 45, yawHead: 30, yawGas: 20, rate: 8}, _gX = new THREE.Vector3(), _gN = new THREE.Vector3(), _gF = new THREE.Vector3(), _gU = new THREE.Vector3();
 function segNormal(px, py, pz) { // smoothed sand normal (x/y; the glass panes do not count) around a point in voxel coordinates, or null
   const r = Math.max(1, Math.min(3, Math.round(1 / voxMM))), x0 = Math.round(px), y0 = Math.round(py), z = Math.round(pz); let nx = 0, ny = 0, w = 0;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (!dx && !dy) continue; if (isSolid(x0 + dx, y0 + dy, z)) { const k = 1 / (dx * dx + dy * dy); nx -= dx * k; ny -= dy * k; w += k; } }
@@ -2699,13 +2711,18 @@ function segPitch(a, dt) {
   const ang = (d, lo, hi) => { const n = flat > 0.05 && segNormal(a.x + _gF.x * d / voxMM, a.y + _gF.y * d / voxMM, a.z); return n ? Math.max(-lo, Math.min(hi, Math.atan2(n.dot(_gF), n.dot(_gU)))) * flat : 0; };
   const D = Math.PI / 180, still = a.state === 'dig' || a.dead, th = still ? 0 : ang(L[0], SEG.headUp * D, SEG.headDown * D), tg = still ? 0 : ang(-L[1], SEG.gasDown * D, SEG.gasUp * D), k = Math.min(1, dt * SEG.rate);
   a.bH = (a.bH || 0) + (th - (a.bH || 0)) * k; a.bG = (a.bG || 0) + (tg - (a.bG || 0)) * k;
+  // turning: the head leads into the new direction (a.h, the body follows it in a.look), the gaster swings to the inside of the
+  // curve, so the body forms an arc (head and tail both towards the centre of the turn)
+  _gX.set(1, 0, 0).applyQuaternion(q); const psi = a.dead || !a.h ? 0 : Math.atan2(a.h.dot(_gX), a.h.dot(_gF));
+  const yh = Math.max(-SEG.yawHead * D, Math.min(SEG.yawHead * D, 0.8 * psi)), yg = -Math.max(-SEG.yawGas * D, Math.min(SEG.yawGas * D, 0.5 * psi));
+  a.yH = (a.yH || 0) + (yh - (a.yH || 0)) * k; a.yG = (a.yG || 0) + (yg - (a.yG || 0)) * k;
 }
-const _bq = new THREE.Quaternion(), _bp = new THREE.Quaternion(), _bi = new THREE.Quaternion(), _bx = new THREE.Vector3(1, 0, 0);
+const _bq = new THREE.Quaternion(), _bp = new THREE.Quaternion(), _bi = new THREE.Quaternion(), _by = new THREE.Quaternion(), _bx = new THREE.Vector3(1, 0, 0), _byA = new THREE.Vector3(0, 1, 0);
 function queenBend(Q, a) { // the queen has real joints: head about the neck, gaster half at the petiole, half at the first gaster segment
   for (const b of Q.seg || []) {
-    const ang = b.name === 'head' ? a.bH || 0 : 0.5 * (a.bG || 0); if (!ang) continue;
+    const hd = b.name === 'head', ang = hd ? a.bH || 0 : 0.5 * (a.bG || 0), yaw = hd ? a.yH || 0 : 0.5 * (a.yG || 0); if (!ang && !yaw) continue;
     _bp.identity(); for (let o = b.parent; o && o !== Q.root; o = o.parent) _bp.premultiply(o.quaternion); // parent orientation in model space
-    _bq.setFromAxisAngle(_bx, ang).premultiply(_bi.copy(_bp).invert()).multiply(_bp); b.quaternion.premultiply(_bq);
+    _bq.setFromAxisAngle(_bx, ang).premultiply(_by.setFromAxisAngle(_byA, yaw)).premultiply(_bi.copy(_bp).invert()).multiply(_bp); b.quaternion.premultiply(_bq);
   }
 }
 // visual crowding: bodies as capsules (worker 4 x 1.1 mm, 1 mm high; queen 8.5 x 2.6 mm, 2.4 mm high). Overlapping ants move apart
@@ -2791,7 +2808,7 @@ function antsDraw1(dt) {
     const kind = a.carry ? soilMat : a.load ? {protein: proteinMat, brood: larvaMat, dead: deadMat}[a.load.kind] : null;
     if (!a.dead) { a.look = a.look || a.h.clone(); a.look.lerp(a.h, 0.25); if (a.look.lengthSq() > 1e-4) { if (vatOn) { orientOnSurface(a); segPitch(a, dt); } else a.mesh.lookAt(_v.copy(a.mesh.position).add(a.look)); } } // body along the walking direction
     if (!a.bit) { a.bit = new THREE.Mesh(G.bit, soilMat); a.bit.position.set(0, 0, 2.3 * MM); a.mesh.add(a.bit); } // held in the mandibles
-    if (vatOn) { const c = Math.cos(a.bH || 0), s = Math.sin(a.bH || 0), ny = SEG_NECK[1] * 1000 * MM - 0.5 * VOX, nz = SEG_NECK[2] * 1000 * MM, y = -ny, z = 2.3 * MM - nz; a.bit.position.set(0, ny + y * c - z * s, nz + y * s + z * c); } // the load turns with the head
+    if (vatOn) { const c = Math.cos(a.bH || 0), s = Math.sin(a.bH || 0), cy = Math.cos(a.yH || 0), sy = Math.sin(a.yH || 0), ny = SEG_NECK[1] * 1000 * MM - 0.5 * VOX, nz = SEG_NECK[2] * 1000 * MM, y = -ny, z = 2.3 * MM - nz, z1 = y * s + z * c; a.bit.position.set(z1 * sy, ny + y * c - z * s, nz + z1 * cy); } // the load turns with the head
     a.bit.visible = !!kind && !(a.load && a.load.ref); if (kind) a.bit.material = kind; a.bit.renderOrder = a.mesh.renderOrder + 1;
     if (vatOn) { if (a === fw) worker3dUpdate(a, dt); else vatAnt(a, vi++, vt, dt); }
   }
@@ -2814,7 +2831,7 @@ function monReset() { MON.s.length = 0; MON.dt = 1800; MON.next = 0; MON.diag = 
 function monSample() {
   const w = ants.filter(a => !a.dead && !a.queen), c = k => brood.filter(b => b.kind === k).length;
   const task = k => w.filter(a => a.task === k).length, q = COL.queen && !COL.queen.dead ? COL.queen : null;
-  return {t: simNow, w: w.length, eg: c('egg'), la: c('larva'), pu: c('pupa'), void: COL.voidMM3 || 0, target: nestTarget(w.length, brood),
+  return {t: simNow, w: w.length, eg: c('egg'), la: c('larva'), pu: c('pupa'), void: COL.voidMM3 || 0, target: nestTarget(w.length, brood), depth: COL.nestDepth || 0, depthT: COL.depthT || 0,
     dug: COL.dugN * voxMM ** 3, crum: crumN, fin: COL.inProt + COL.inSug, eggs: COL.eggsLaid, dH: COL.deaths.hunger, dA: COL.deaths.age, dT: COL.deaths.thirst, dD: COL.deaths.disease, inf: ants.filter(a => !a.dead && a.infAt).length, wat: w.reduce((s, a) => s + a.wat, 0) / Math.max(1, w.length),
     res: w.reduce((s, a) => s + a.res, 0) / Math.max(1, w.length), qres: q ? q.res / BIO.queenResMax : 0,
     store: food.filter(f => f.inside && f.type === 'protein' && !f.mouldy).reduce((s, f) => s + f.mg, 0),
@@ -2915,7 +2932,7 @@ function monDiagnose() {
 const MON_TILES = [
   ['Arbeiterinnen', s => s.w, v => nfI(v)],
   ['Brut (Eier · Larven · Puppen)', s => s.eg + s.la + s.pu, (v, s) => `${s.eg} · ${s.la} · ${s.pu}`],
-  ['Nest', s => s.void, (v, s) => nfI(v) + ' / ' + nfI(s.target) + ' mm³'],
+  ['Nest', s => s.void, (v, s) => nfI(v) + ' / ' + nfI(s.target) + ' mm³' + (s.depth != null ? ` · Tiefe ${nfI(s.depth)} / ${nfI(s.depthT)} mm` : '')],
   ['Aktive Grabstellen (10 min)', s => s.sites || 0, (v, s) => nfI(v) + (COL.exits && COL.exits.length ? ` · ${COL.exits.length + 1} Eingänge` : '') + (COL.exit2 ? ` · Eingang im Bau${COL.exit2.tip ? ', noch ' + Math.max(0, COL.exit2.rest * voxMM).toFixed(0) + ' mm' : ''}` : '')],
   ['Grabrate (6 h)', (s, p) => monRate(s, p, 'dug', 6), v => v.toFixed(1).replace('.', ',') + ' mm³/h'],
   ['Futtereintrag (24 h)', (s, p) => monRate(s, p, 'fin', 24) * 24, v => v.toFixed(1).replace('.', ',') + ' mg/Tag'],
