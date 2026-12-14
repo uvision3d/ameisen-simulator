@@ -80,6 +80,7 @@ Veröffentlicht als Claude-Artifact: https://claude.ai/artifact/A6rSipgCtcR7cA3B
     - Ansicht zeigt nur frische oder verstärkte Signale (Werte unter 30 % der Sättigung ausgeblendet)
     - Routen: zum Ausgang (`pherH`), zur Brut (`pherB`), zum Futter (`pherF`)
     - Alarm A
+  - Statt zu ruhen helfen Arbeiterinnen beim Bauen (Wunsch des Nutzers, Dez. 2026; `helpDig`): solange das Nest noch gegraben wird (`COL.stage` < 2 oder Grabreiz > 0,1), wechselt eine Ameise, die sonst ruhen würde (ohne Aufgabe, Sammlerin zwischen Ausflügen, Amme bei der Brut), für 5–15 min zu Bauen und kehrt dann zu ihrer Aufgabe zurück (`a.prevTask`, `a.helpUntil`). Danach ruhen sie wieder normal.
   - Ruhen: Ameisen ohne Aufgabe ruhen nur im Nest; eine angetastete ruhende Ameise ruht weiter (zählt nicht als Kontakt), Partner bei Trophallaxis/Putzen werden nur für die Dauer des Austauschs geweckt. Ammen lecken bei Leerlauf öfter die Brut (p 0,5). Vergleich: in Ameisenkolonien ist zu jeder Zeit etwa die Hälfte der Arbeiterinnen inaktiv (Charbonneau & Dornhaus 2015).
   - Aufgaben über altersabhängige Antwortschwellen (`chooseTask`, Reize in `colonyStimuli`): Brutpflege (jung), Bauen (mittel), Futtersuche (alt), Innendienst, Bestattung.
   - Verhalten:

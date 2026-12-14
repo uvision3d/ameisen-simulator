@@ -1321,6 +1321,12 @@ const zoneOf = b => (COL.zones && COL.zones[b.kind === 'larva' && b.fed < 0.1 ? 
 // a pile grows with its pieces: tolerated distance from the anchor, mm (eggs packed tight, larvae and pupae need room)
 const zoneTol = b => { const n = COL.zoneN ? COL.zoneN[b.kind] || 1 : 1; return b.kind === 'egg' ? 1.5 + 0.4 * Math.sqrt(n) : 2 + 0.8 * Math.sqrt(n); };
 const claimed = b => { const c = b.claimed; return !!c && !c.dead && c.claim === b && c.task === 'nurse' && simNow - b.claimAt < 900; };
+// instead of resting, a worker joins the builders for 5-15 min while the nest still needs digging, then takes up her own task
+// again (user's choice: real colonies keep about half their workers idle, Charbonneau & Dornhaus 2015)
+function helpDig(a) {
+  if (a.queen || a.carry || a.load || a.task === 'dig' || !(COL.stage < 2 || COL.stim.dig > 0.1)) return false;
+  dropClaim(a); a.retinue = 0; a.prevTask = a.task; a.task = 'dig'; a.taskSince = simNow; a.helpUntil = simNow + rnd(300, 900); a.state = 'go'; return true;
+}
 function dropClaim(a) { if (a.claim) { if (a.claim.claimed === a) a.claim.claimed = null; a.claim = null; } }
 function broodSpot(a, b) { // the free spot on the ground next to her with most pieces of the same stage near it
   let best = null, bs = -1e9; const z = zoneOf(b);
@@ -1770,7 +1776,8 @@ function actWorker(a) {
     a.load = {kind: 'refuse', ref: f, mg: f.mg}; f.carried = a; dropClaim(a); a.task = 'undertake'; a.exit = null; a.state = 'go'; if (f.patho) a.spo += 0.6; return 2;
   }
   if (Math.random() < ANT.pGroom * 0.05 + (a.spo > 0.1 ? 0.3 : 0)) { a.state = 'groom'; return rnd(...ANT.groom); }
-  if (a.task === 'idle' && (under || !COL.brood) && Math.random() < 0.1) { a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
+  if (a.helpUntil && simNow > a.helpUntil && !a.carry && !a.load) { if (a.task === 'dig') { a.task = a.prevTask || 'idle'; a.taskSince = simNow; } a.helpUntil = 0; } // back to her own task after helping to dig (unless she was given another one meanwhile)
+  if (a.task === 'idle' && (under || !COL.brood) && Math.random() < 0.1) { if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(...ANT.rest) * (1 + 0.5 * (1 - day)); }
   if (simNow - a.taskSince > rnd(20, 60) * 60 && !a.carry && !a.load && a.task !== 'forage' && a.task !== 'tend') chooseTask(a);
   // a full crop: share it out in the nest
   if ((a.crop > 0.05 || a.task === 'forage' && a.wcrop > 0.05 && a.fromFood) && !a.load && (a.task === 'forage' || a.task === 'nurse')) { // water carriers too: they bring it home and hand it out
@@ -1778,7 +1785,7 @@ function actWorker(a) {
       if (cheb(a, COL.queen) <= 2) { a.state = 'feedQ'; return rnd(20, 60); }
       return antMove(a, {to: COL.queen, toW: 2});
     }
-    if (a.task === 'forage') { if (!under) return goHome(a); if (a.fromFood && COL.brood && mmDist(a, COL.brood) <= 4) { COL.inSug += a.tripSug || 0; a.tripSug = 0; endTrip(a); } if (COL.brood && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3}); if (a.crop > 0.1 || a.wcrop > 0.05) { a.state = 'rest'; return rnd(10, 40); } }
+    if (a.task === 'forage') { if (!under) return goHome(a); if (a.fromFood && COL.brood && mmDist(a, COL.brood) <= 4) { COL.inSug += a.tripSug || 0; a.tripSug = 0; endTrip(a); } if (COL.brood && mmDist(a, COL.brood) > 4) return antMove(a, {field: i => pherB[i], down: 0.3}); if (a.crop > 0.1 || a.wcrop > 0.05) { if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(10, 40); } }
   }
   switch (a.task) {
     case 'undertake': { // carry the corpse out to the refuse pile
@@ -1799,7 +1806,7 @@ function actWorker(a) {
       }
       if (a.crop > 0.05) { if (a.fromFood) { COL.inSug += a.tripSug || 0; a.tripSug = 0; endTrip(a); } return antMove(a, {}); }
       if (a.fromFood) endTrip(a);
-      if (a.tripDone && under) { a.tripDone = false; a.state = 'rest'; return rnd(30, 300) * (1.5 - Math.min(1, COL.stim.forage)); } // a short pause between trips (~1-5 min)
+      if (a.tripDone && under) { a.tripDone = false; if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(30, 300) * (1.5 - Math.min(1, COL.stim.forage)); } // a short pause between trips (~1-5 min)
       if (under) return antMove(a, {field: i => pherH[i], up: 0.7, to: a.home, toW: 0.4});
       if (!a.exit) { a.exit = {x: a.x, y: a.y, z: a.z}; a.home = {...a.exit}; a.since = simNow; a.emptyAt = 0; if (a.recr) a.giveUp = simNow + rnd(180, 300); }
       if (simNow - a.since > 20 * 60 || a.giveUp && simNow > a.giveUp) { a.recr = false; a.giveUp = 0; a.task = 'idle'; a.taskSince = simNow; return goHome(a); } // give up, go home
@@ -1830,7 +1837,7 @@ function actWorker(a) {
       if (!COL.brood) { // no nest site yet: keep the brood together and guard it
         if (a.load) { if (mmDist(a, COL.queen) < 3) { a.state = 'putBrood'; return 0.5; } return antMove(a, {to: COL.queen, toW: 2}); }
         if (mmDist(a, COL.pile) > 5) return antMove(a, {to: COL.pile, toW: 1.5});
-        a.state = Math.random() < 0.5 ? 'groom' : 'rest'; return rnd(20, 90); // guarding and licking the brood
+        if (Math.random() < 0.5) { a.state = 'groom'; return rnd(20, 90); } if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(20, 90); // guarding and licking the brood
       }
       if (a.load && a.load.kind === 'brood') {
         const z = zoneOf(a.load.ref);
@@ -1866,7 +1873,7 @@ function actWorker(a) {
         if (Math.random() < 0.3 && ants.filter(b => b.retinue > simNow && !b.dead).length < Math.min(5, 2 + Math.floor(living().length / 15))) { a.retinue = simNow + rnd(600, 1800); return 0.5; }
       }
       if (Math.random() < 0.5) { a.state = 'groom'; return rnd(10, 40); } // licking the brood clean
-      a.state = 'rest'; return rnd(20, 120);
+      if (helpDig(a)) return 0.5; a.state = 'rest'; return rnd(20, 120);
     }
     case 'dig': {
       if (a.carry) {
