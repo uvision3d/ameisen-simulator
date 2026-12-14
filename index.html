@@ -2295,11 +2295,12 @@ $('#catchskip').addEventListener('click', () => catchUpEnd(true));
 // fast time-lapse never lets physiology run ahead of behaviour (the effective speed is shown with the clock)
 let effScale = 1, rr = 0, tickMs = 0, advCap = Infinity;
 const PERF = {upd: 0, acts: 0, draw: 0, frames: 0}; // accumulated time of the colony work and drawing (read by tests and the statistics)
-function antsUpdate(dt) {
+let updN = 0;
+function antsUpdate(dt, turboMs = 0) {
   // the frame's goal is capped near what the budget managed lately, so every ant gets there and none is starved by the
   // ones processed first (otherwise the colony clock, which follows the slowest ant, stalls at high time-lapse)
   const want = catchUp ? Math.min(catchUp.target - antClock, dt * 1e5) : dt * timeScale; // catching up: as fast as the budget allows
-  const target = antClock + Math.min(want, advCap), t0 = performance.now(), budget = Math.max(1, (catchUp ? (isMobile ? 16 : 20) : isMobile ? 3 : 5) - tickMs), n0 = ants.length;
+  const target = antClock + Math.min(want, advCap), t0 = performance.now(), budget = Math.max(1, (catchUp ? (isMobile ? 16 : 20) : turboMs || (isMobile ? 3 : 5)) - tickMs), n0 = ants.length;
   occRebuild();
   let reached = target, out = false, n = 0; // the clock is read every 8 actions over all ants; last frame's colony bookkeeping is paid out of this budget
   for (let k = 0; k < n0; k++) {
@@ -2314,8 +2315,21 @@ function antsUpdate(dt) {
   advCap = out ? Math.max(0.05, (reached - antClock) * 0.8, Math.min(advCap, want) * 0.6) : Math.min(advCap, want) * 1.3 + 0.05;
   const adv = reached - antClock; effScale = dt > 0 ? adv / dt : 1;
   simNow = reached; const tc = performance.now(); colonyTick(adv); tickMs = performance.now() - tc; antClock = reached;
-  if ((fN & 7) === 0) settleItems();
+  if ((++updN & 7) === 0) settleItems();
 }
+// Turbo (user's choice): from 1000× time-lapse the colony runs in its own loop of short slices between the frames (a
+// MessageChannel task, not tied to the display's refresh), and the picture is redrawn only ~3×/s with the ants as plain dots,
+// no animation; while the camera is moved, sand is poured or the terrarium tilted, every frame is drawn. Stops in the
+// background (the catch-up takes over on return) and while a catch-up runs.
+const TURBO = {from: 1000, every: 0.33, slice: 8};
+const turboOn = () => !simGPU && started && ants.length > 0 && timeScale >= TURBO.from && !catchUp && !document.hidden;
+const turboCh = new MessageChannel(); let turboBusy = false, turboLast = 0;
+turboCh.port1.onmessage = () => {
+  if (!turboOn()) { turboBusy = false; return; }
+  const now = performance.now(), dt = Math.min(0.05, (now - turboLast) / 1000); turboLast = now;
+  antsUpdate(dt, TURBO.slice); turboCh.port2.postMessage(0);
+};
+function turboKick() { if (turboBusy || !turboOn()) return; turboBusy = true; turboLast = performance.now(); turboCh.port2.postMessage(0); }
 // ---------- drawing ----------
 const colonyMats = [];
 const cmat = (color, rough) => { const m = new THREE.MeshStandardMaterial({color, roughness: rough}); colonyMats.push(m); return m; };
@@ -2837,9 +2851,34 @@ function spreadPair(a, b) {
   _sT.copy(n).addScaledVector(a.upv, -n.dot(a.upv)); if (_sT.lengthSq() > 1e-12) a.push.addScaledVector(_sT.normalize(), ov * wa); a.squeeze += ov * wa;
   _sT.copy(n).addScaledVector(b.upv, -n.dot(b.upv)); if (_sT.lengthSq() > 1e-12) b.push.addScaledVector(_sT.normalize(), -ov * (1 - wa)); b.squeeze += ov * (1 - wa);
 }
-function antsDraw(dt = 0) {
-  const pt0 = performance.now(); antsDraw1(dt); PERF.draw += performance.now() - pt0;
+function antsDraw(dt = 0, turbo = false) {
+  const pt0 = performance.now(); if (turbo) antsDrawDots(); else antsDraw1(dt); PERF.draw += performance.now() - pt0;
 }
+// turbo: every ant a dot at her cell, no model, no animation (the meshes stay hidden but keep their place for following)
+const ANT_PTS = 4096, apPos = new Float32Array(ANT_PTS * 3), apCol = new Float32Array(ANT_PTS * 4), apGeo = new THREE.BufferGeometry();
+apGeo.setAttribute('position', new THREE.BufferAttribute(apPos, 3).setUsage(THREE.DynamicDrawUsage));
+apGeo.setAttribute('color', new THREE.BufferAttribute(apCol, 4).setUsage(THREE.DynamicDrawUsage));
+const apMat = new THREE.ShaderMaterial({uniforms: {uSize: {value: 1}}, transparent: true, depthWrite: false,
+  vertexShader: 'attribute vec4 color; varying vec4 vC; uniform float uSize; void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*mv; gl_PointSize = max(3.0, uSize*vC.a/-mv.z); }',
+  fragmentShader: 'varying vec4 vC; void main(){ vec2 d = gl_PointCoord - 0.5; if(dot(d,d) > 0.25) discard; gl_FragColor = vec4(vC.rgb, 1.0); }'});
+const antPts = new THREE.Points(apGeo, apMat); antPts.frustumCulled = false; antPts.visible = false;
+function antsDrawDots() {
+  if (!antPts.parent) terr.add(antPts);
+  if (worker3d) { worker3d.holder.visible = false; worker3d.ant = null; } if (workerVAT) workerVAT.count = 0;
+  let n = 0; const fa = followAntRef;
+  for (const a of ants) {
+    if (!a.mesh) syncMesh(a, a.queen ? G.queen : G.ant, hidMat); gpos(a, a.mesh.position); a.mesh.visible = false; // a mesh to follow
+    if (n >= ANT_PTS) continue;
+    gpos(a, _v); apPos.set([_v.x, _v.y, _v.z], n * 3);
+    apCol.set(a === fa ? [1, 0.75, 0.1, 1.6] : a.dead ? [0.47, 0.44, 0.42, 0.8] : a.queen ? [0.75, 0.2, 0.08, 1.8] : a.carry || a.load ? [0.55, 0.3, 0.15, 1] : [0.08, 0.04, 0.03, 1], n * 4); n++;
+  }
+  apGeo.setDrawRange(0, n); apGeo.attributes.position.needsUpdate = apGeo.attributes.color.needsUpdate = true;
+  apMat.uniforms.uSize.value = 1.5 * MM * renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+  apMat.depthTest = !xrayOn(); antPts.renderOrder = xrayOn() ? 5 : 0; antPts.visible = true;
+  itemsDraw();
+}
+let dotsShown = false; // leaving turbo: the models come back
+function antsUndot() { if (!dotsShown) return; dotsShown = false; for (const a of ants) if (a.mesh) a.mesh.visible = true; }
 function antsDraw1(dt) {
   queen3dUpdate(COL.queen, dt); antsSpread(dt);
   const vt = performance.now() / 1000, fa = followAntRef, fw = worker3d && workerVAT && fa && !fa.queen && !fa.dead ? fa : null; let vi = 0;
@@ -2859,6 +2898,9 @@ function antsDraw1(dt) {
     if (vatOn) { if (a === fw) worker3dUpdate(a, dt); else vatAnt(a, vi++, vt, dt); }
   }
   if (workerVAT) { workerVAT.count = vi; workerVAT.mesh.instanceMatrix.needsUpdate = true; workerVAT.update(vt); workerVAT.mesh.renderOrder = xrayOn() ? 5 : 0; }
+  antPts.visible = false; itemsDraw();
+}
+function itemsDraw() {
   for (const b of brood) syncMesh(b, G[b.kind], {egg: eggMat, larva: larvaMat, pupa: pupaMat}[b.kind], b.kind === 'larva' ? (0.35 + 0.65 * Math.min(1, b.fed / BIO.larvaProtein)) * (b.sex === 'gyne' ? 1 + 0.8 * Math.min(1, b.fed / BIO.gyneProt) : 1) : b.kind === 'pupa' && b.sex === 'gyne' ? 1.8 : 1); // young-queen larvae and pupae grow much bigger
   alatesDraw();
   for (const f of food) if (!f.body && !f.aphid) syncMesh(f, G.food, f.type === 'water' ? waterMat : f.type === 'sugar' ? sugarMat : f.mouldy || f.refuse ? mouldMat : proteinMat, foodR(f) / 120);
@@ -3527,7 +3569,8 @@ try { const v = +localStorage.getItem('ameisenfarm-gpu-steps'); if (v >= 1 && v 
 const _mv = new THREE.Matrix4(), _l = new THREE.Vector3(), _bt = new THREE.Vector3();
 let lastTh = 0;
 const statsEl = $('#stats'), warnEl = $('#warn'), monEl = $('#mon'), actsEl = $('#acts');
-let last = performance.now(), acc = 0, fT = 0, fN = 0, age = 0, started = false;
+let last = performance.now(), acc = 0, fT = 0, fN = 0, age = 0, started = false, turbo = false, turboT = 0, drawN = 0, camBusy = false, camHot = 0;
+controls.addEventListener('start', () => { camBusy = true; }); controls.addEventListener('end', () => { camBusy = false; camHot = performance.now() + 800; }); // damping glides on after letting go
 let simMs = 0, simN = 0, simDone = 0, simWant = 0;
 // ---------- developer menu ----------
 const devBtn = $('#devbtn'), devPanel = $('#devpanel'), voxSel = $('#voxsel'), devInfo = $('#devinfo');
@@ -3588,7 +3631,7 @@ function frame(now) {
     if (rockT !== null) { rock.position.y += (rockT - rock.position.y) * 0.3; plant.position.y += (plantT - plant.position.y) * 0.3; }
   } else {
   if (painting && tool === 'pour') brush(pickVoxel());
-  if (started) antsUpdate(dt);
+  turbo = turboOn(); if (turbo) turboKick(); else if (started) antsUpdate(dt);
   acc += dt; let n = 0;
   // fixed 120 Hz physics inside a per-frame time budget: under heavy load the sand runs in slow motion instead of dropping frames
   const ts = performance.now(), budget = isMobile ? 7 : 9, want = Math.floor(acc * 120);
@@ -3604,8 +3647,13 @@ function frame(now) {
   volU.uLightObj.value.copy(_l.copy(sun.position).sub(sun.target.position).transformDirection(_inv));
   volU.uNM.value.getNormalMatrix(_mv.multiplyMatrices(camera.matrixWorldInverse, vol.matrixWorld));
   volU.uMVP.value.multiplyMatrices(camera.projectionMatrix, _mv);
-  if (!simGPU) { for (const b of bodies) { if (b.gone) continue; b.mesh.position.lerp(bodyMeshTarget(b, _bt), 0.35); b.mesh.quaternion.slerp(b.q, 0.35); } antsDraw(dt); uploadVol(); }
-  renderer.render(scene, camera);
+  turboT += dt;
+  const draw = !turbo || turboT >= TURBO.every || camBusy || performance.now() < camHot || painting || camGlide || shakeT > 0 || Math.abs(tiltTarget - tilt) > 0.05;
+  if (draw) {
+  turboT = 0;
+  if (!simGPU) { for (const b of bodies) { if (b.gone) continue; b.mesh.position.lerp(bodyMeshTarget(b, _bt), 0.35); b.mesh.quaternion.slerp(b.q, 0.35); } if (turbo) dotsShown = true; else antsUndot(); antsDraw(dt, turbo); uploadVol(); }
+  renderer.render(scene, camera); drawN++;
+  }
   volReady = true;
   if (!started) { started = true; loadEl.classList.add('done'); }
   fT += dt; fN++;
@@ -3614,9 +3662,9 @@ function frame(now) {
     if (!devPanel.hidden) devStats(fps); else { simMs = 0; simN = 0; simDone = 0; simWant = 0; }
     if (ants.length) { const d = MON.diag.find(x => x.lvl > 0); warnEl.hidden = !d; if (d) warnEl.textContent = (d.lvl > 1 ? '⛔ ' : '⚠ ') + d.text + (d.why.length ? ': ' + d.why[0] : ''); if (!devPanel.hidden) monRender(monEl); }
     actsEl.innerHTML = ants.length ? actsText() : '';
-    statsEl.textContent = Math.round(fps) + ' fps · ' + (simGPU ? 'GPU-Sand' : looseCount.toLocaleString('de-DE') + ' lose Körner') + (ants.length ? ' · ' + colonySummary() : '');
+    statsEl.textContent = (turbo ? 'Turbo · ' + Math.round(drawN / fT) + ' Bilder/s' : Math.round(fps) + ' fps') + ' · ' + (simGPU ? 'GPU-Sand' : looseCount.toLocaleString('de-DE') + ' lose Körner') + (ants.length ? ' · ' + colonySummary() : '');
     if (age > 4 && fps < 40 && pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
-    fT = 0; fN = 0;
+    fT = 0; fN = 0; drawN = 0;
   }
   requestAnimationFrame(frame);
 }
