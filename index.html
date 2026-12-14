@@ -2313,7 +2313,7 @@ function antsUpdate(dt, turboMs = 0) {
   PERF.upd += performance.now() - t0; PERF.acts += n; PERF.frames++;
   rr = (rr + 1) % Math.max(1, ants.length);
   advCap = out ? Math.max(0.05, (reached - antClock) * 0.8, Math.min(advCap, want) * 0.6) : Math.min(advCap, want) * 1.3 + 0.05;
-  const adv = reached - antClock; effScale = dt > 0 ? adv / dt : 1;
+  const adv = reached - antClock, es = dt > 0 ? adv / dt : 1; effScale = turboMs ? effScale + (es - effScale) * Math.min(1, dt * 2) : es; // turbo slices are short and uneven: smoothed over ~0.5 s
   simNow = reached; const tc = performance.now(); colonyTick(adv); tickMs = performance.now() - tc; antClock = reached;
   if ((++updN & 7) === 0) settleItems();
 }
